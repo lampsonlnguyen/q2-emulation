@@ -19,3 +19,7 @@ Open http://localhost:8000. Generated assets need not be committed.
 In Settings → Pages → Build and deployment, select GitHub Actions. Merge the branch to main, then run the Deploy Q2 web workflow if needed. Expected URL: https://lampsonlnguyen.github.io/q2-emulation/.
 
 M2 will investigate MIPS QEMU-Wasm support and browser isolation requirements. No service worker is installed in M1.
+
+### Ring navigation reference
+
+The emulator uses the bezel and wheel proportions from the supplied ring design. The black finish uses the reference face; the other five finishes use CSS with the same geometry. The live 375 × 320 canvas remains driven by the firmware bridge. Open `runtime/ring.html` for the independent artist/album/track demo; its sample library and synthesized audio are unrelated to the guest SD card.

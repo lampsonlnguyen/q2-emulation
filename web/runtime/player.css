@@ -14,3 +14,26 @@
 
 /* Keep mobile layout within the viewport, including wide serial output. */
 @media(max-width:760px){main{width:100%;min-width:0;grid-template-columns:minmax(0,1fr)}main>*,aside,.panel,details{min-width:0;max-width:100%}.stage{width:100%}.device-console{min-width:0}.device-toolbar{min-width:0}#diagnostics{overflow-wrap:anywhere}.xterm{max-width:100%;overflow:hidden}}
+
+/* Bezel proportions from the supplied ring.html reference. All six finishes
+   retain identical live LCD and input geometry; black uses the supplied face. */
+.stage{background-color:#171d2c;background-image:radial-gradient(#30394c 1px,transparent 1px);background-size:18px 18px}
+.player{width:min(100%,355px);max-width:355px;aspect-ratio:342/544;border-radius:18% / 11.3%}
+.player:before{inset:0;border-radius:inherit;border:clamp(2px,.9cqw,4px) solid #201a1a;box-shadow:inset 0 0 0 2px var(--trim),inset 0 0 0 5px #0003,0 13px 19px -11px #000a}
+.player:after{left:5.9%;top:3.1%;width:88.2%;height:49.4%;border-radius:12% / 12%;box-shadow:inset 0 0 0 3px #2e292b,inset 0 0 0 6px #0a090b}
+.player .lcd{left:9.80%;top:6.29%;width:80.23%;height:43%;border-radius:3.5% / 4.1%;background:#08090b;box-shadow:none}
+.player .wheel{left:18.34%;top:56.24%;width:63.16%;border:1px solid var(--shadow);background:linear-gradient(160deg,#fff2,#0001),var(--wheel);box-shadow:inset 0 1px 2px #0003;cursor:grab}
+.player .wheel:active{cursor:grabbing}
+.player .wheel button{width:24%;height:24%;cursor:inherit}
+.player .wheel .center{width:36%;height:36%;background:linear-gradient(155deg,var(--glint),var(--center) 52%,var(--center-edge));box-shadow:inset 0 1px 2px #fff2}
+.player .wheel .top{top:3%;left:38%}.player .wheel .bottom{bottom:3%;left:38%}.player .wheel .left{left:3%;top:38%}.player .wheel .right{right:3%;top:38%}
+.player[data-shell=black]{background:#252528 url('./q2-face.png') 89.74359% 50% / 350.87719% 115.80882% no-repeat;box-shadow:0 13px 19px -11px #000a,0 4px 6px -3px #0008}
+.player[data-shell=black]:before,.player[data-shell=black]:after{display:none}
+.player[data-shell=black] .wheel{border:0;background:transparent;box-shadow:none}
+.player[data-shell=black] .wheel button svg{opacity:0}
+.player[data-shell=black] .wheel .center{background:transparent;border:0;box-shadow:none}
+.player .wheel button:active,.player[data-shell=black] .wheel .center:hover,.player[data-shell=black] .wheel .center:active{background:#ffdfaa26}
+.player .wheel[data-dragging=true]:after{content:'';position:absolute;left:var(--contact-x,50%);top:var(--contact-y,10%);width:10px;height:10px;transform:translate(-50%,-50%);border-radius:50%;background:#ffad89;box-shadow:0 0 0 5px #ff9c703b;pointer-events:none;z-index:2}
+.player .wheel button:focus-visible{outline:2px solid #ff9c70;outline-offset:-2px}
+.stage-heading a{white-space:nowrap}
+@media(max-width:760px){.player{max-width:355px}}

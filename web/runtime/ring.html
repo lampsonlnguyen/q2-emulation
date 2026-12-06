@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Q2 Ring Navigation Demo</title>
+<style>
+:root{color-scheme:dark;--foreground:#d6dbe1;background:#101419;color:#f2f5f7;font:15px/1.5 system-ui,sans-serif}
+*{box-sizing:border-box}body{margin:0}main{max-width:720px;margin:auto;padding:20px}a{color:#b9e8d1}h1{font-size:24px;margin:16px 0 4px}p{color:#a7b3bf;margin:4px 0 12px}.viz-dotted-background{background-color:#171d2c;background-image:radial-gradient(#374151 1px,transparent 1px);background-size:18px 18px;border:1px solid #30394c;border-radius:18px}.btn{font:inherit;padding:9px 14px;border:1px solid #52616d;border-radius:8px;background:#263148;color:#edf0f3;cursor:pointer}.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.q2-player:focus-visible{outline:2px solid #b9e8d1;outline-offset:4px}
+</style></head><body><main><a href="./">← Back to emulator</a><h1>Ring navigation demo</h1><p>Standalone design preview using a sample library and generated audio. It does not boot or modify Q2 firmware.</p>
+<div id="q2-through-bezel">
+  <div class="q2-stage viz-dotted-background">
+    <div class="q2-player" tabindex="0" role="group" aria-label="Q2 Pod music player">
+      <canvas class="q2-screen" width="750" height="640" role="img" aria-label="Three concentric library rings"></canvas>
+      <span class="q2-trace" hidden aria-hidden="true"></span>
+      <div class="q2-wheel" role="group" aria-label="Touch wheel. Drag in a circle or use the arrow keys.">
+        <button class="q2-centre" type="button" aria-label="Open selected artist"></button>
+        <button class="q2-back" type="button" aria-label="Return one level"></button>
+        <button class="q2-play" type="button" aria-label="Play or pause sample" hidden></button>
+        <span class="q2-contact" hidden></span>
+      </div>
+    </div>
+  </div>
+  <div class="q2-guide">
+    <span>Turn to browse. <b>Centre</b> steps in. <b>Return ↶</b> steps out.</span>
+    <button type="button" class="q2-tour btn btn-ghost">Watch it turn</button>
+  </div>
+  <span class="sr-only q2-status" role="status" aria-live="polite"></span>
+</div>
+<style>
+  #q2-through-bezel .q2-stage { display:grid; place-items:center; padding:20px 4px 24px; }
+  #q2-through-bezel .q2-player {
+    width:min(96%,355px); aspect-ratio:342/544; position:relative; isolation:isolate;
+    background-image:url('./q2-face.png'); background-size:350.87719% 115.80882%;
+    background-position:89.74359% 50%; background-color:#252528;
+    border-radius:18% / 11.3%; box-shadow:0 13px 19px -11px #17151b80, 0 4px 6px -3px #17151b65;
+    user-select:none; -webkit-user-select:none; container-type:inline-size;
+  }
+  #q2-through-bezel .q2-screen {
+    position:absolute; left:9.80%; top:6.29%; width:80.23%; height:43.00%;
+    border-radius:3.5% / 4.1%; background:#232730;
+  }
+  #q2-through-bezel .q2-wheel {
+    position:absolute; width:63.16%; aspect-ratio:1; left:18.34%; top:56.24%;
+    border-radius:50%; touch-action:none; cursor:grab;
+  }
+  #q2-through-bezel .q2-wheel:active { cursor:grabbing }
+  #q2-through-bezel .q2-wheel button {
+    background:transparent; border:0; border-radius:50%; padding:0; margin:0;
+    position:absolute; width:24%; height:24%; transform:translate(-50%,-50%);
+    min-width:44px; min-height:44px;
+    cursor:inherit; color:transparent; -webkit-tap-highlight-color:transparent;
+  }
+  #q2-through-bezel .q2-wheel button:active { background:#ffdfaa16; }
+  #q2-through-bezel .q2-wheel button:focus-visible { outline:2px solid #ff9c70; outline-offset:-2px; }
+  #q2-through-bezel .q2-wheel .q2-centre { width:36%; height:36%; left:50%; top:50%; }
+  #q2-through-bezel .q2-back { left:50%; top:15%; }
+  #q2-through-bezel .q2-play { left:50%; top:85%; }
+  #q2-through-bezel .q2-contact {
+    position:absolute; width:10px; height:10px; margin:-5px; border-radius:50%;
+    background:#ffad89; box-shadow:0 0 0 5px #ff9c703b; pointer-events:none;
+  }
+  #q2-through-bezel .q2-trace {
+    position:absolute; left:49.92%; bottom:23.91%; width:1px; transform-origin:50% 100%;
+    border-left:1px dashed #fff2cfb3; pointer-events:none;
+  }
+  #q2-through-bezel .q2-player[data-press="centre"] .q2-centre,
+  #q2-through-bezel .q2-player[data-press="return"] .q2-back { background:#ffbc8f66; }
+  #q2-through-bezel .q2-guide {
+    display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:4px 14px;
+    margin:8px auto 0; text-align:center; font-family:system-ui,sans-serif; color:var(--foreground);
+  }
+</style>
+<script>
+(() => {
+  const root = document.getElementById('q2-through-bezel');
+  const find = selector => root.querySelector(selector);
+  const screen = find('.q2-screen'), wheel = find('.q2-wheel');
+  const contact = find('.q2-contact'), tourButton = find('.q2-tour');
+  const ctx = screen.getContext('2d');
+  const library = [
+    ['Ember Coast', [
+      ['Low Tide Radio', ['Harbour Static','Sodium Morning','Under the Pier Lights','Signal Fades to Sea']],
+      ['Breakwater', ['First Light','Jetty','Night Crossing','North Buoy']],
+      ['Offshore', ['Far Field','Cold Front','Soundings','Blue Hour']]]],
+    ['Lumen Ada', [
+      ['Tidal Index', ['Index','Moon Table','Neap','Spring Tide','Undertow Count']],
+      ['Afterimage', ['Blink','Twin Suns','Red Shift','Last Light']],
+      ['Meridian', ['Westward','Transit','Equinox','Zenith']]]],
+    ['Pale Harbour', [
+      ['Glasswork', ['Pressure','Hairline','Clear Cut','Under Glass','Silver Nights']],
+      ['Night Ferry', ['Crossing','Wake','Open Water','Arrival']],
+      ['Low Ceiling', ['Pollen','Dissolve','Rain Shadow','Airlock']]]],
+    ['Tessaly Quinn', [
+      ['Quiet Machines', ['Analog Hearts','Warm Circuit','Phase','Standby']],
+      ['Motor Memory', ['Starter','Slipstream','Clutch','Coast']],
+      ['Soft Signal', ['Trace','Carrier','Relay','Signal Blue']]]],
+    ['Orla Vantine', [
+      ['Paper Lanterns', ['Kettle Song','Smallest Hours','Ferry Road','Tin Roof Rain']],
+      ['Blue Window', ['Morning Room','Blue Thread','Linen','Between Houses']],
+      ['Fallow', ['Footfall','White Clover','Pennyroyal','Home Ground']]]]
+  ];
+  // Screen coordinates of the axle on the project's Q2 face illustration.
+  const axle = {x:187.5, y:520};
+  const rad = Math.PI / 180, tau = 2 * Math.PI;
+  // Rings from the rim in: Tracks, Albums, Artists. Level d sits between radii[2-d] and radii[3-d].
+  const radii = [425,350,277,200], pitch = [46,37,32].map(v => v * rad);
+  const parts = ['Artists','Albums','Tracks','Now playing'];
+  const palette = [
+    ['#171f2a','#fa754d','#f5e5bd'], ['#14252d','#86d8c4','#ffe6b6'],
+    ['#22223b','#cfb2ff','#e3ecde'], ['#282338','#f3acba','#ffe8b5'],
+    ['#1d302c','#edc563','#d1eadc']
+  ];
+  const wrap = (v,n) => ((v % n) + n) % n;
+  const nums = v => String(v).padStart(2,'0');
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+  let pos = [0,0,0], target = [0,0,0], depth = 0, frame = 0, lastFrame = 0;
+  let gesture = null, suppressClick = false, timers = [], touring = false;
+  let audio = null, audioURL = '', clipKey = '', audioFault = false;
+  const selected = (d,n) => wrap(Math.round(target[d]),n);
+  function content() {
+    const a = selected(0,library.length), albums = library[a][1];
+    const b = selected(1,albums.length), tracks = albums[b][1], c = selected(2,tracks.length);
+    return {a,b,c, names:[library.map(x=>x[0]),albums.map(x=>x[0]),tracks],
+      chain:[library[a][0],albums[b][0],tracks[c]]};
+  }
+  function location(r,t) { return [axle.x + Math.sin(t)*r, axle.y - Math.cos(t)*r]; }
+  function circle(r,fill) {
+    ctx.fillStyle = fill; ctx.beginPath(); ctx.arc(axle.x,axle.y,r,0,tau); ctx.fill();
+  }
+  function line(x,y,endX,endY,ink,width=1) {
+    ctx.beginPath(); ctx.moveTo(x,y); ctx.lineTo(endX,endY);
+    ctx.strokeStyle=ink; ctx.lineWidth=width; ctx.stroke();
+  }
+  function radial(r1,r2,t,ink,w=1) { line(...location(r1,t),...location(r2,t),ink,w); }
+  function font(size,bold=false,mono=false) {
+    return (bold?'700 ':'500 ')+size+'px '+(mono?'ui-monospace, monospace':'Arial, Helvetica, sans-serif');
+  }
+  function label(value,x,y,size,ink,bold=false,mono=false,align='left') {
+    ctx.font=font(size,bold,mono); ctx.fillStyle=ink; ctx.textAlign=align; ctx.fillText(value,x,y);
+  }
+  function curved(value,r,angle,size,maxWidth,ink,bold) {
+    ctx.font=font(size,bold);
+    if (ctx.measureText(value).width>maxWidth) {
+      size *= maxWidth/ctx.measureText(value).width;
+      ctx.font=font(size,bold);
+    }
+    const glyphs=Array.from(value), widths=glyphs.map(c=>ctx.measureText(c).width);
+    let t=angle-widths.reduce((a,b)=>a+b,0)/(2*r);
+    ctx.fillStyle=ink; ctx.textAlign='center';
+    glyphs.forEach((ch,i)=>{
+      const half=widths[i]/(2*r); t+=half;
+      const [x,y]=location(r,t);
+      if (x>-22 && x<397) {
+        ctx.save(); ctx.translate(x,y); ctx.rotate(t); ctx.fillText(ch,0,0); ctx.restore();
+      }
+      t+=half;
+    });
+  }
+  function landscape(s,playing) {
+    const [night,accent,paper]=palette[s.a];
+    ctx.fillStyle=night; ctx.fillRect(0,0,375,320);
+    const horizon=playing?135:111, sunX=278+11*Math.sin(s.a*2+s.b);
+    ctx.fillStyle=accent; ctx.beginPath(); ctx.arc(sunX,horizon-50,36+s.b*2,0,tau); ctx.fill();
+    // The ridges are drawn in two flat inks, like a sleeve printed from two plates.
+    for (let row=0;row<22;row++) {
+      ctx.beginPath();
+      for(let x=-3;x<380;x+=3) {
+        const hill=Math.exp(-((x-269+s.a*9)**2)/3100)*39 + Math.exp(-((x-180-s.b*13)**2)/2700)*9;
+        const y=horizon+row*3.8-hill*(0.94+0.12*Math.sin(row*.21))+
+          (4+2*Math.cos(row*.17))*Math.sin(x*.034+s.a+row*.11)+1.7*Math.sin(x*.085+row*.14);
+        if(x===-3)ctx.moveTo(x,y); else ctx.lineTo(x,y);
+      }
+      ctx.lineTo(380,320);ctx.lineTo(-3,320);ctx.closePath();
+      ctx.fillStyle=night;ctx.fill();ctx.strokeStyle=paper;ctx.lineWidth=1.05;ctx.stroke();
+    }
+    const metaSize=screen.clientWidth<225?20:16;
+    label(playing?'AUDITION':'LIBRARY',16,24,metaSize,paper,false,true);
+    label(playing?(audioFault?'SILENT':(audio && !audio.paused?'PLAYING':'PAUSED')):
+      nums([s.a,s.b,s.c][depth]+1)+' / '+nums(s.names[depth].length),
+      358,24,metaSize,paper,false,true,'right');
+    label(playing?'Now playing':parts[depth],15,62,33,paper,true);
+  }
+  function drawRing(s,d) {
+    const outer=radii[2-d], inner=radii[3-d], r=(outer+inner)/2;
+    const active=d===depth, pinned=d<depth;
+    const [,accent]=palette[s.a];
+    const surface=active?accent:(pinned?'#eee6d5':(d===1?'#343d45':'#252e37'));
+    const primary=active||pinned?'#1b242b':'#d1d8d4';
+    const secondary=active?'#653b30':(pinned?'#746f63':'#879696');
+    circle(outer,surface);
+    if(!active){
+      curved(pinned?s.chain[d]:parts[d],r-6,0,pinned?25:18,270,pinned?primary:secondary,pinned);
+      return;
+    }
+    const base=Math.floor(pos[d]), frac=pos[d]-base, step=pitch[d];
+    for(let j=-2;j<=2;j++) {
+      const angle=(j-frac)*step, idx=wrap(base+j,s.names[d].length);
+      for(let tick=0;tick<12;tick++) {
+        const t=angle+(tick/12-.5)*step;
+        radial(outer-2,outer-(tick===6?12:tick%3===0?8:5),t,secondary,tick===6?1.7:.8);
+      }
+      curved(s.names[d][idx],r-6,angle,31,step*r-25,Math.abs(angle)<step*.51?primary:secondary,true);
+    }
+    ctx.strokeStyle='#20232a';ctx.lineWidth=.85;
+    ctx.beginPath();ctx.arc(axle.x,axle.y,outer,Math.PI*1.23,Math.PI*1.77);ctx.stroke();
+    const y=axle.y-outer;
+    ctx.fillStyle=primary;ctx.beginPath();
+    ctx.moveTo(axle.x-4,y+1);ctx.lineTo(axle.x+4,y+1);ctx.lineTo(axle.x,y+9);ctx.fill();
+  }
+  function nowPlaying(s) {
+    const [,accent,paper]=palette[s.a];
+    circle(385,'#eee6d5');
+    curved(s.chain[2],347,0,30,290,'#19252c',true);
+    curved(s.chain[0]+'  /  '+s.chain[1],317,0,16,280,'#535547',false);
+    circle(292,'#26323a');
+    const seconds=audio?audio.currentTime:0, duration=audio && Number.isFinite(audio.duration)?audio.duration:12;
+    const spread=.63, t=(seconds/duration*2-1)*spread;
+    for(let i=0;i<=48;i++) radial(287, i%4===0?272:281,-spread+2*spread*i/48,i/48<=seconds/duration?accent:paper);
+    radial(290,252,t,accent,3);
+    label('0:'+nums(Math.floor(seconds))+'  /  0:'+nums(Math.round(duration)),187.5,305,15,paper,false,true,'center');
+  }
+  function paint() {
+    ctx.setTransform(screen.width/375,0,0,screen.height/320,0,0);
+    const s=content();
+    landscape(s,depth===3);
+    if(depth===3){ nowPlaying(s); return; }
+    for(let d=2;d>=0;d--)drawRing(s,d);
+    circle(radii[3],'#152028');
+    radial(208,197,0,'#f0e5c8',2);
+  }
+  function tick(now) {
+    frame=0;
+    const elapsed=Math.min(50,now-(lastFrame||now-16));lastFrame=now;
+    const alpha=reduce.matches?1:1-Math.exp(-elapsed/70);
+    let moving=false;
+    pos=pos.map((v,d)=>{
+      const delta=target[d]-v;
+      if(Math.abs(delta)<.001) return target[d];
+      moving=true;return v+delta*alpha;
+    });
+    paint();
+    if(moving || (depth===3 && audio && !audio.paused))schedule();
+    else lastFrame=0;
+  }
+  function schedule(){ if(!frame)frame=requestAnimationFrame(tick); }
+  function status(save=false) {
+    const s=content(), trail=s.chain.slice(0,Math.min(depth+1,3)).join(' / ');
+    const text=depth===3?(audio && !audio.paused?'Playing ':'Selected ')+trail:parts[depth]+'. '+trail;
+    find('.q2-status').textContent=text;screen.setAttribute('aria-label',text);
+    find('.q2-play').hidden=depth!==3;
+    find('.q2-centre').setAttribute('aria-label',['Open selected artist','Open selected album','Play selected track','Play or pause sample'][depth]);
+    // Standalone browser preview: no host widget state required.
+  }
+  function turn(steps,direct=false) {
+    if(depth===3)return;
+    const before=Math.round(target[depth]);
+    target[depth]+=steps;
+    if(direct)pos[depth]=target[depth];
+    if(Math.round(target[depth])!==before){
+      for(let d=depth+1;d<3;d++)pos[d]=target[d]=0;
+      status(!direct);
+    }
+    schedule();
+  }
+  function open(quiet=false) {
+    if(depth===3){ if(!quiet)listen(); return; }
+    target[depth]=Math.round(target[depth]);pos[depth]=target[depth];
+    depth++;
+    if(depth===3){
+      if(!quiet)listen();
+      else if(audio){audio.pause();audio=null;clipKey='';audioFault=false;}
+    }
+    status(true);schedule();
+  }
+  function back() {
+    if(depth===0)return;
+    if(audio)audio.pause();
+    if(depth<3)pos[depth]=target[depth]=Math.round(target[depth]);
+    depth--;status(true);schedule();
+  }
+  // An original twelve-second miniature for each selection, generated on demand.
+  function makeSample(a,b,c) {
+    const rate=22050, seconds=12, count=rate*seconds, bytes=new ArrayBuffer(44+count*2), v=new DataView(bytes);
+    function tag(offset,value){for(let i=0;i<value.length;i++)v.setUint8(offset+i,value.charCodeAt(i));}
+    tag(0,'RIFF');v.setUint32(4,36+count*2,true);tag(8,'WAVE');tag(12,'fmt ');
+    v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,rate,true);
+    v.setUint32(28,rate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);tag(36,'data');v.setUint32(40,count*2,true);
+    const rootHz=[130.81,146.83,110,164.81,123.47][a], notes=[0,7,12,15,10,7,3,14];
+    for(let i=0;i<count;i++) {
+      const t=i/rate, step=Math.floor(t/.375), age=t-step*.375, bar=Math.floor(t/3);
+      const bass=rootHz*[1,.84,1.12,.75][bar], f=bass*2**(notes[(step+c+2*b)%8]/12);
+      const pluck=(Math.sin(tau*f*age)+.23*Math.sin(tau*2*f*age))*Math.exp(-age*8)*Math.min(1,age*85);
+      const bed=(Math.sin(tau*bass*t/2)+.5*Math.sin(tau*1.5*bass*t))*Math.sin(Math.PI*(t%3)/3)**.55;
+      const fade=Math.min(1,t*5,(seconds-t)*2,Math.max(0,(.375-age)*65));
+      v.setInt16(44+i*2,(pluck*.23+bed*.12)*fade*32766,true);
+    }
+    return URL.createObjectURL(new Blob([bytes],{type:'audio/wav'}));
+  }
+  function listen() {
+    const {a,b,c}=content(), key=[a,b,c].join('/');
+    if(clipKey!==key) {
+      if(audio)audio.pause();if(audioURL)URL.revokeObjectURL(audioURL);
+      audioURL=makeSample(a,b,c);audio=new Audio(audioURL);clipKey=key;audioFault=false;
+      for(const e of ['play','pause','ended','loadedmetadata','seeked'])audio.addEventListener(e,()=>{status();schedule();});
+    }
+    if(audio.paused){
+      if(audio.ended)audio.currentTime=0;
+      audio.play().catch(()=>{audioFault=true;status();schedule();});
+    }else audio.pause();
+    status(true);schedule();
+  }
+  function stopTour() {
+    if(touring && depth<3){target[depth]=Math.round(target[depth]);schedule();}
+    timers.forEach(clearTimeout);timers=[];touring=false;contact.hidden=true;find('.q2-trace').hidden=true;
+    find('.q2-player').removeAttribute('data-press');tourButton.textContent='Watch it turn';
+  }
+  function mark(angle) {
+    contact.hidden=false;contact.style.left=(50+40*Math.cos(angle))+'%';contact.style.top=(50+40*Math.sin(angle))+'%';
+    if(touring) {
+      const trace=find('.q2-trace');trace.hidden=false;
+      trace.style.height=((radii[2-depth]+radii[3-depth])/2 * .731 / 544 * 100)+'%';
+      trace.style.transform='rotate('+(angle+Math.PI/2)+'rad)';
+    }
+  }
+  function tour() {
+    if(touring){stopTour();return;}
+    if(audio)audio.pause();depth=0;pos=[0,0,0];target=[0,0,0];touring=true;
+    tourButton.textContent='Stop tour';status();schedule();
+    const at=(ms,fn)=>timers.push(setTimeout(fn,ms));
+    for(const [start,d] of [[220,0],[1550,1],[2940,2]]) {
+      const frames=reduce.matches?1:18;
+      for(let k=1;k<=frames;k++)at(start+500*k/frames,()=>{
+        const phase=k/frames, a=-Math.PI/2-pitch[d]*phase;
+        mark(a);turn(1/frames,true);
+      });
+      at(start+790,()=>{contact.hidden=true;find('.q2-trace').hidden=true;find('.q2-player').setAttribute('data-press','centre');});
+      at(start+910,()=>{find('.q2-player').removeAttribute('data-press');open(true);});
+    }
+    for(const start of [4640,5580,6520]){
+      at(start,()=>find('.q2-player').setAttribute('data-press','return'));
+      at(start+200,()=>{find('.q2-player').removeAttribute('data-press');back();});
+    }
+    at(6950,()=>{stopTour();status(true);});
+  }
+  tourButton.addEventListener('click',tour);
+  function keyAction(selector,fn) {
+    find(selector).addEventListener('click',e=>{
+      if(suppressClick && e.detail){e.preventDefault();return;}
+      stopTour();fn();
+    });
+  }
+  keyAction('.q2-centre',()=>open());keyAction('.q2-back',back);
+  keyAction('.q2-play',listen);
+  function angle(e) {
+    const box=wheel.getBoundingClientRect();
+    return Math.atan2(e.clientY-box.top-box.height/2,e.clientX-box.left-box.width/2);
+  }
+  wheel.addEventListener('pointerdown',e=>{
+    if(e.button!==0 || !e.isPrimary || gesture)return;
+    stopTour();suppressClick=false;
+    if(e.target.closest('.q2-centre') || depth===3)return;
+    if(!e.target.closest('button'))find('.q2-centre').focus({preventScroll:true});
+    gesture={id:e.pointerId,startX:e.clientX,startY:e.clientY,previous:angle(e),drag:false};
+    (e.target.closest('button')||wheel).setPointerCapture(e.pointerId);
+  });
+  wheel.addEventListener('pointermove',e=>{
+    if(!gesture || gesture.id!==e.pointerId || depth===3)return;
+    if(!gesture.drag && Math.hypot(e.clientX-gesture.startX,e.clientY-gesture.startY)<4)return;
+    const current=angle(e), delta=Math.atan2(Math.sin(current-gesture.previous),Math.cos(current-gesture.previous));
+    gesture.previous=current;gesture.drag=true;mark(current);
+    turn(-delta/pitch[depth],true);
+  });
+  function release(e) {
+    if(!gesture || gesture.id!==e.pointerId)return;
+    suppressClick=gesture.drag;
+    if(gesture.drag && depth<3){target[depth]=Math.round(target[depth]);status(true);schedule();}
+    gesture=null;contact.hidden=true;
+  }
+  wheel.addEventListener('pointerup',release);wheel.addEventListener('pointercancel',release);wheel.addEventListener('lostpointercapture',release);
+  let scrollSum=0,scrollAt=0;
+  wheel.addEventListener('wheel',e=>{
+    const delta=(Math.abs(e.deltaY)>Math.abs(e.deltaX)?e.deltaY:e.deltaX)*(e.deltaMode===1?16:e.deltaMode===2?100:1);
+    if(!delta || depth===3)return;e.preventDefault();stopTour();
+    const now=performance.now();if(now-scrollAt>170)scrollSum=0;scrollAt=now;scrollSum+=delta;
+    if(Math.abs(scrollSum)>=30){turn(Math.sign(scrollSum));scrollSum=0;}
+  },{passive:false});
+  root.addEventListener('keydown',e=>{
+    if(e.altKey||e.metaKey||e.ctrlKey||e.target===tourButton)return;
+    const fn={ArrowRight:()=>turn(1),ArrowDown:()=>turn(1),ArrowLeft:()=>turn(-1),ArrowUp:()=>turn(-1),Escape:back,Backspace:back,...(e.target.closest('button')?{}:{Enter:()=>open(),' ':()=>open()})}[e.key];
+    if(fn){e.preventDefault();stopTour();fn();}
+  });
+  new ResizeObserver(schedule).observe(screen);
+  window.addEventListener('pagehide',()=>{if(audio)audio.pause();if(audioURL)URL.revokeObjectURL(audioURL);});
+  status();paint();
+})();
+</script>
+</main></body></html>

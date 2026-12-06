@@ -105,16 +105,42 @@ export function connectHardware(fs,instance) {
     } finally {wheelBusy=false;}
   }
   const ring=el('wheel');
-  let drag=null,pending=0,suppressClick=false;
+  const STEP=Math.PI/12;
+  let drag=null,pending=0,suppressClick=false,scrollSum=0,scrollAt=0;
   const angle=e=>{const rect=ring.getBoundingClientRect();return Math.atan2(e.clientY-rect.top-rect.height/2,e.clientX-rect.left-rect.width/2);};
-  ring.addEventListener('pointerdown',e=>{if(e.target.closest('.center')||!active)return;drag={id:e.pointerId,angle:angle(e),accum:0,moved:false};});
-  ring.addEventListener('pointermove',e=>{if(!drag||drag.id!==e.pointerId)return;const a=angle(e);let d=a-drag.angle;d=Math.atan2(Math.sin(d),Math.cos(d));drag.angle=a;drag.accum+=d;if(Math.abs(drag.accum)>Math.PI/12){drag.moved=true;ring.setPointerCapture(e.pointerId);const ticks=Math.trunc(drag.accum/(Math.PI/12));drag.accum-=ticks*Math.PI/12;pending=Math.max(-12,Math.min(12,pending+ticks));}});
-  function finish(e){if(drag?.id!==e.pointerId)return;suppressClick=drag.moved;drag=null;setTimeout(()=>{suppressClick=false;},0);}
-  ring.addEventListener('pointerup',finish);ring.addEventListener('pointercancel',finish);
-  ring.addEventListener('click',e=>{if(suppressClick){e.preventDefault();e.stopImmediatePropagation();}},true);
+  function enqueue(ticks){pending=Math.max(-12,Math.min(12,pending+ticks));}
+  function mark(a){ring.dataset.dragging='true';ring.style.setProperty('--contact-x',(50+40*Math.cos(a))+'%');ring.style.setProperty('--contact-y',(50+40*Math.sin(a))+'%');}
+  ring.addEventListener('pointerdown',e=>{
+    if(e.button!==0||!e.isPrimary||drag)return;
+    suppressClick=false;
+    if(e.target.closest('.center')||!active)return;
+    drag={id:e.pointerId,angle:angle(e),x:e.clientX,y:e.clientY,accum:0,moved:false};
+    (e.target.closest('button')||ring).setPointerCapture(e.pointerId);
+  });
+  ring.addEventListener('pointermove',e=>{
+    if(!drag||drag.id!==e.pointerId)return;
+    if(!drag.moved&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<4)return;
+    const a=angle(e),delta=Math.atan2(Math.sin(a-drag.angle),Math.cos(a-drag.angle));
+    drag.angle=a;drag.accum+=delta;drag.moved=true;mark(a);
+    const ticks=Math.trunc(drag.accum/STEP);
+    if(ticks){drag.accum-=ticks*STEP;enqueue(ticks);}
+  });
+  function finish(e){if(drag?.id!==e.pointerId)return;suppressClick=drag.moved;drag=null;delete ring.dataset.dragging;}
+  ring.addEventListener('pointerup',finish);ring.addEventListener('pointercancel',finish);ring.addEventListener('lostpointercapture',finish);
+  ring.addEventListener('click',e=>{if(suppressClick&&e.detail!==0){e.preventDefault();e.stopImmediatePropagation();}},true);
   const gestureTimer=setInterval(()=>{if(pending&&!wheelBusy&&active){const d=Math.sign(pending);pending-=d;spin(d);}},35);
-  el('wheel-up').onclick=()=>spin(-1);el('wheel-down').onclick=()=>spin(1);
-  canvas.addEventListener('wheel',e=>{e.preventDefault();spin(e.deltaY>0?1:-1);},{passive:false});
+  el('wheel-up').onclick=()=>enqueue(-1);el('wheel-down').onclick=()=>enqueue(1);
+  function scroll(e){
+    if(!active)return;
+    const delta=(Math.abs(e.deltaY)>=Math.abs(e.deltaX)?e.deltaY:e.deltaX)*(e.deltaMode===1?16:e.deltaMode===2?100:1);
+    if(!delta)return;
+    e.preventDefault();
+    const now=performance.now();if(now-scrollAt>170)scrollSum=0;scrollAt=now;scrollSum+=delta;
+    const ticks=Math.trunc(scrollSum/30);
+    if(ticks){scrollSum-=ticks*30;enqueue(ticks);}
+  }
+  ring.addEventListener('wheel',scroll,{passive:false});
+  canvas.addEventListener('wheel',scroll,{passive:false});
   function touch(e,phase){const rect=canvas.getBoundingClientRect();emit(2,touchEvents((e.clientX-rect.left)*WIDTH/rect.width,(e.clientY-rect.top)*HEIGHT/rect.height,phase));}
   canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);touch(e,'down');};
   canvas.onpointermove=e=>{if(canvas.hasPointerCapture(e.pointerId))touch(e,'move');};
@@ -123,7 +149,7 @@ export function connectHardware(fs,instance) {
   const held=new Set();
   function keydown(e){
     if(e.ctrlKey||e.altKey||e.metaKey||e.repeat||e.target.closest('input,textarea,select,button,.xterm,[contenteditable]'))return;
-    if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();spin(e.key==='ArrowUp'?-1:1);return;}
+    if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();enqueue(e.key==='ArrowUp'?-1:1);return;}
     const key=keyboard.get(e.key);if(!key||!active)return;
     e.preventDefault();held.add(key);emit(1,keyEvents(key,true));log('KEYBOARD',key);
   }
@@ -132,5 +158,5 @@ export function connectHardware(fs,instance) {
   window.addEventListener('keydown',keydown);window.addEventListener('keyup',keyup);window.addEventListener('blur',release);
   el('screenshot').onclick=()=>{if(!active)return;canvas.toBlob(blob=>{if(!blob)return;const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='q2-screen.png';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});};
   const timer=setInterval(tick,40);
-  return ()=>{clearInterval(timer);clearInterval(gestureTimer);release();window.removeEventListener('keydown',keydown);window.removeEventListener('keyup',keyup);window.removeEventListener('blur',release);active=false;};
+  return ()=>{clearInterval(timer);clearInterval(gestureTimer);delete ring.dataset.dragging;release();window.removeEventListener('keydown',keydown);window.removeEventListener('keyup',keyup);window.removeEventListener('blur',release);active=false;};
 }
