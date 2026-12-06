@@ -96,3 +96,7 @@ The figures the emulator uses come from a Shanling Q2 running Q2 Pod 1.8.8 (Nove
 
 Measuring mode's "at least N s of a Q2's processor" uses the whole-number rate, so it is a floor.
 `/status` (AI agent control) gives `memory` (used, peak, whether over a Q2's) and `work_instructions`.
+
+### Desktop enclosure artwork
+
+The desktop window and device-inclusive captures share the same Q2 reference artwork as the web emulator. The black finish uses the supplied banner crop; the other five finishes recolor its original shading. The native display stays 375 × 320, while the full enclosure canvas is 468 × 744 (device videos are 936 × 1488). The Windows packaging script includes `emulator/q2-face.png`; screen-only captures and input coordinates remain native. Run `python3 tests/test_device_art.py` for the headless rendering checks.

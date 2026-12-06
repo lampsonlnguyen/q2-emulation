@@ -1,73 +1,20 @@
 """The player as the window shows it: at any size, with smooth edges.
 
-simulator_device draws the player at one size (435x664), which is what screenshots and videos keep.
-For the window the same drawing is made here at the size asked for, several times larger and scaled
-down (that is what smooths its curves), and kept. Only the screen changes from one frame to the next,
+The window, screenshots and videos use the same reference enclosure artwork.
+The window scales the artwork to the requested size with antialiased edges and caches the result. Only the screen changes from one frame to the next,
 so the window holds two pictures: the player, redrawn when its size or colour changes, and the screen
 on top of it, redrawn with every new frame."""
-from PIL import Image, ImageColor, ImageDraw
+from PIL import Image, ImageDraw
 
 from simulator_device import (
-    CENTRE, DEVICE_SIZE, RADIUS, SCREEN_AT, SCREEN_SIZE, SHELL_FINISHES, WHEEL,
+    DEVICE_SIZE, SCREEN_AT, SCREEN_SIZE, SCREEN_CORNER, shell_art,
 )
-
-OUTLINE = (5, 1, 429, 659, 72)       # the player's outer edge: a rounded rectangle and its corner radius
-SCREEN_CORNER = 41
 
 
 def _draw_shell(shell, k):
-    """simulator_device.enclosure's drawing, k times the size. Returns (picture, mask of the player)."""
-    finish = SHELL_FINISHES[shell]
-    W, H = round(DEVICE_SIZE[0] * k), round(DEVICE_SIZE[1] * k)
-
-    def box(x0, y0, x1, y1):  # Pillow's boxes include their last pixel
-        return (round(x0 * k), round(y0 * k), round((x1 + 1) * k) - 1, round((y1 + 1) * k) - 1)
-
-    def w(width):
-        return max(1, round(width * k))
-
-    def p(*xy):
-        return tuple(v * k for v in xy)
-
-    frame = Image.new('RGB', (W, H), '#201a1a')
-    draw = ImageDraw.Draw(frame)
-    draw.rounded_rectangle(box(5, 1, 429, 659), 72 * k, '#201a1a', outline='#120e0f', width=w(2))
-    top, bottom = ImageColor.getrgb(finish.top), ImageColor.getrgb(finish.bottom)
-    column = Image.new('RGB', (1, 256))
-    column.putdata([tuple(round(a + (b - a) * i / 255) for a, b in zip(top, bottom)) for i in range(256)])
-    body = column.resize((W, H), Image.BILINEAR)
-    mask = Image.new('L', (W, H))
-    ImageDraw.Draw(mask).rounded_rectangle(box(10, 6, 424, 654), 68 * k, fill=255)
-    frame.paste(body, mask=mask)
-    draw.rounded_rectangle(box(11, 7, 423, 653), 67 * k, outline=finish.trim, width=w(2))
-    draw.rounded_rectangle(box(17, 15, 417, 359), 64 * k, '#151417', outline='#392222', width=w(2))
-    draw.rounded_rectangle(box(22, 20, 412, 354), 60 * k, '#0a090b', outline='#2e292b', width=w(2))
-    x, y = WHEEL
-    draw.ellipse(p(x - RADIUS - 3, y - RADIUS - 2, x + RADIUS + 3, y + RADIUS + 4), finish.wheel_shadow)
-    draw.ellipse(p(x - RADIUS, y - RADIUS, x + RADIUS, y + RADIUS), finish.wheel, outline=finish.wheel_edge, width=w(2))
-    draw.ellipse(p(x - CENTRE, y - CENTRE, x + CENTRE, y + CENTRE), finish.center, outline=finish.center_edge, width=w(3))
-    draw.arc(p(x - CENTRE + 3, y - CENTRE + 3, x + CENTRE - 3, y + CENTRE - 3), 190, 318, finish.center_glint, width=w(2))
-    ink, line = finish.wheel_ink, w(3)
-
-    def stroke(*xy):  # a line with round ends and corners
-        pts = [p(*xy[i:i + 2]) for i in range(0, len(xy), 2)]
-        draw.line(pts, fill=ink, width=line, joint='curve')
-        r = line / 2
-        for px, py in (pts[0], pts[-1]):
-            draw.ellipse((px - r, py - r, px + r, py + r), fill=ink)
-
-    draw.arc(p(x - 12, y - 95, x + 11, y - 76), -90, 125, fill=ink, width=line)   # back
-    stroke(x - 1, y - 98, x - 8, y - 95, x - 1, y - 90)
-    for sign in (-1, 1):                                                          # previous, next
-        mid = x + 85 * sign
-        for shift in (-4, 4):
-            stroke(mid + shift - 3 * sign, y - 6, mid + shift + 2 * sign, y, mid + shift - 3 * sign, y + 6)
-    draw.polygon([p(x - 11, y + 78), p(x - 11, y + 92), p(x, y + 85)], fill=ink)  # play / pause
-    for bar in (x + 4, x + 10):
-        stroke(bar, y + 78, bar, y + 92)
-    outline = Image.new('L', (W, H))
-    ImageDraw.Draw(outline).rounded_rectangle(box(*OUTLINE[:4]), OUTLINE[4] * k, fill=255)
-    return frame, outline
+    """Scale the shared reference art and silhouette for the cached view."""
+    size = tuple(max(1, round(v * k)) for v in DEVICE_SIZE)
+    return shell_art(shell, size)
 
 
 def _sprite(kind, radius):

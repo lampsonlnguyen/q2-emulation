@@ -4,15 +4,22 @@
 import math
 from dataclasses import dataclass
 from functools import lru_cache
+from pathlib import Path
 
-from PIL import Image, ImageColor, ImageDraw
+from PIL import Image, ImageColor, ImageDraw, ImageChops, ImageOps
 
-DEVICE_SIZE = (435, 664)
-SCREEN_AT = (30, 27)
+# Match the reference web bezel, retaining the native 375x320 LCD.
+DEVICE_SIZE = (468, 744)
+SCREEN_AT = (46, 47)
 SCREEN_SIZE = (375, 320)
-WHEEL = (217.5, 501)
-RADIUS = 117
-CENTRE = 46
+SCREEN_CORNER = 13
+WHEEL = (234, 566)
+RADIUS = 148
+CENTRE = 53
+BUTTON_OFFSET = 104
+FACE_SIZE = (342, 544)
+FACE_CROP = (770, 43, 1112, 587)
+FACE_ASSET = Path(__file__).resolve().with_name('q2-face.png')
 DETENT = math.pi / 9
 DEFAULT_SHELL = 'Orange'
 
@@ -68,51 +75,80 @@ def wheel_delta(previous, angle):
     return (angle - previous + math.pi) % math.tau - math.pi
 
 
-def wheel_glyphs(draw, ink):
-    x, y = WHEEL
-    draw.arc((x - 12, y - 95, x + 11, y - 76), -90, 125, fill=ink, width=3)
-    draw.line((x - 1, y - 98, x - 8, y - 95, x - 1, y - 90), fill=ink, width=3)
-    for sign in (-1, 1):
-        mid = x + 85 * sign
-        for shift in (-4, 4):
-            draw.line((mid + shift - 3 * sign, y - 6, mid + shift + 2 * sign, y,
-                       mid + shift - 3 * sign, y + 6), fill=ink, width=3)
-    draw.polygon(((x - 11, y + 78), (x - 11, y + 92), (x, y + 85)), fill=ink)
-    for bar in (x + 4, x + 10):
-        draw.line((bar, y + 78, bar, y + 92), fill=ink, width=3)
+def _tone(gray, stops):
+    """Map original shading to a finish without flattening highlights."""
+    points = [(v, ImageColor.getrgb(color)) for v, color in stops]
+    channels = [[], [], []]
+    for value in range(256):
+        lo, hi = next((a, b) for a, b in zip(points, points[1:]) if a[0] <= value <= b[0])
+        t = (value - lo[0]) / (hi[0] - lo[0])
+        for ch, table in enumerate(channels):
+            table.append(round(lo[1][ch] + t * (hi[1][ch] - lo[1][ch])))
+    return Image.merge('RGB', tuple(gray.point(table) for table in channels))
+
+
+def _ellipse_mask(box):
+    mask = Image.new('L', FACE_SIZE)
+    ImageDraw.Draw(mask).ellipse(box, fill=255)
+    return mask
+
+
+@lru_cache(maxsize=len(SHELL_FINISHES))
+def reference_face(shell):
+    """Crop the shared web artwork and remove the sample LCD before resizing."""
+    finish = SHELL_FINISHES[shell]
+    with Image.open(FACE_ASSET) as source:
+        frame = source.convert('RGB').crop(FACE_CROP)
+    ImageDraw.Draw(frame).rounded_rectangle((32, 33, 308, 269), radius=10, fill='#08090b')
+    if shell == 'Black':
+        return frame
+    gray = ImageOps.grayscale(frame)
+    body = Image.new('L', FACE_SIZE, 255)
+    ImageDraw.Draw(body).rounded_rectangle((19, 19, 322, 282), radius=37, fill=0)
+    wheel = _ellipse_mask((63, 306, 278, 521))
+    body = ImageChops.subtract(body, wheel)
+    paint = _tone(gray, [(0, '#000000'), (24, finish.wheel_shadow), (54, finish.bottom),
+                         (96, finish.top), (155, finish.trim), (255, '#ffffff')])
+    frame = Image.composite(paint, frame, body)
+    light_wheel = sum(ImageColor.getrgb(finish.wheel)) > 390
+    if light_wheel:
+        wheel_stops = [(0, finish.wheel_shadow), (30, finish.wheel_shadow),
+                       (54, finish.wheel), (94, finish.wheel_edge),
+                       (150, finish.wheel_ink), (255, finish.wheel_ink)]
+    else:
+        wheel_stops = [(0, '#000000'), (30, finish.wheel_shadow),
+                       (54, finish.wheel), (94, finish.wheel_edge),
+                       (150, finish.wheel_ink), (255, '#ffffff')]
+    frame = Image.composite(_tone(gray, wheel_stops), frame, wheel)
+    center = _ellipse_mask((132, 376, 208, 453))
+    center_paint = _tone(gray, [(0, '#000000'), (30, finish.center_edge),
+                               (66, finish.center), (112, finish.center_glint),
+                               (255, '#ffffff')])
+    return Image.composite(center_paint, frame, center)
+
+
+def outline_mask(size=DEVICE_SIZE):
+    """Shared transparent silhouette for window, screenshots and video."""
+    w, h = size
+    mask = Image.new('L', size)
+    ImageDraw.Draw(mask).rounded_rectangle((max(0, round(w / 342)), 0,
+                                            w - 1 - round(w / 342), h - 1),
+                                           radius=round(w * 0.18), fill=255)
+    return mask
+
+
+def shell_art(shell, size):
+    frame = reference_face(shell).resize(size, Image.LANCZOS)
+    return frame, outline_mask(size)
 
 
 @lru_cache(maxsize=len(SHELL_FINISHES))
 def enclosure(shell=DEFAULT_SHELL):
-    finish = SHELL_FINISHES[shell]
-    frame = Image.new('RGB', DEVICE_SIZE, '#242122')
-    draw = ImageDraw.Draw(frame)
-    draw.rounded_rectangle((5, 1, 429, 659), 72, '#201a1a', outline='#120e0f', width=2)
-    body = Image.new('RGB', DEVICE_SIZE)
-    shade = ImageDraw.Draw(body)
-    top, bottom = ImageColor.getrgb(finish.top), ImageColor.getrgb(finish.bottom)
-    for y in range(DEVICE_SIZE[1]):
-        fraction = y / DEVICE_SIZE[1]
-        shade.line((0, y, DEVICE_SIZE[0], y),
-                   fill=tuple(int(a + (b - a) * fraction) for a, b in zip(top, bottom)))
-    mask = Image.new('L', DEVICE_SIZE)
-    ImageDraw.Draw(mask).rounded_rectangle((10, 6, 424, 654), 68, fill=255)
-    frame.paste(body, mask=mask)
-    draw.rounded_rectangle((11, 7, 423, 653), 67, outline=finish.trim, width=2)
-    draw.rounded_rectangle((17, 15, 417, 359), 64, '#151417', outline='#392222', width=2)
-    draw.rounded_rectangle((22, 20, 412, 354), 60, '#0a090b', outline='#2e292b', width=2)
-    x, y = WHEEL
-    draw.ellipse((x - RADIUS - 3, y - RADIUS - 2, x + RADIUS + 3, y + RADIUS + 4), finish.wheel_shadow)
-    draw.ellipse((x - RADIUS, y - RADIUS, x + RADIUS, y + RADIUS),
-                 finish.wheel, outline=finish.wheel_edge, width=2)
-    draw.ellipse((x - CENTRE, y - CENTRE, x + CENTRE, y + CENTRE),
-                 finish.center, outline=finish.center_edge, width=3)
-    draw.arc((x - CENTRE + 3, y - CENTRE + 3, x + CENTRE - 3, y + CENTRE - 3),
-             190, 318, finish.center_glint, width=2)
-    wheel_glyphs(draw, finish.wheel_ink)
-    display_mask = Image.new('L', SCREEN_SIZE)
-    ImageDraw.Draw(display_mask).rounded_rectangle((0, 0, 374, 319), 41, fill=255)
-    return frame, display_mask
+    frame, _ = shell_art(shell, DEVICE_SIZE)
+    mask = Image.new('L', SCREEN_SIZE)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, SCREEN_SIZE[0]-1, SCREEN_SIZE[1]-1),
+                                           SCREEN_CORNER, fill=255)
+    return frame, mask
 
 
 def device_frame(screen, shell=DEFAULT_SHELL):

@@ -33,7 +33,7 @@ sys.path.insert(0, str(HERE))
 
 from PIL import Image, ImageDraw, ImageFont
 from simulator_device import (
-    CENTRE, DEFAULT_SHELL, DETENT, DEVICE_SIZE, SCREEN_AT, SCREEN_SIZE,
+    BUTTON_OFFSET, CENTRE, DEFAULT_SHELL, DETENT, DEVICE_SIZE, SCREEN_AT, SCREEN_SIZE, outline_mask,
     SHELL_FINISHES, WHEEL, device_frame, wheel_angle, wheel_button, wheel_delta,
 )
 import agent_door
@@ -49,8 +49,8 @@ WHEEL_KEYS = {'center': 'centre', 'up': 'return', 'down': 'play', 'left': 'prev'
 KEY_BUTTONS = {key: button for button, key in WHEEL_KEYS.items()}
 BUTTON_AT = {  # where a pressed wheel button lights up: x, y, radius in the device image
     'center': (WHEEL[0], WHEEL[1], CENTRE - 3),
-    'up': (WHEEL[0], WHEEL[1] - 86, 24), 'down': (WHEEL[0], WHEEL[1] + 85, 24),
-    'left': (WHEEL[0] - 85, WHEEL[1], 24), 'right': (WHEEL[0] + 85, WHEEL[1], 24),
+    'up': (WHEEL[0], WHEEL[1] - BUTTON_OFFSET, 24), 'down': (WHEEL[0], WHEEL[1] + BUTTON_OFFSET, 24),
+    'left': (WHEEL[0] - BUTTON_OFFSET, WHEEL[1], 24), 'right': (WHEEL[0] + BUTTON_OFFSET, WHEEL[1], 24),
 }
 BUSY = 'another q2emu is already running'  # q2emu.lock()'s message
 POWERSHELL = '/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe'
@@ -178,8 +178,7 @@ OFF_SCREEN = _message_screen([('Powered off', '#c0c0c0', 16),
                               ('Press Power On to start', '#666666', 13)])
 
 
-_OUTLINE = Image.new('L', DEVICE_SIZE)  # white where the player is, black around it
-ImageDraw.Draw(_OUTLINE).rounded_rectangle((5, 1, 429, 659), 72, fill=255)
+_OUTLINE = outline_mask()  # same silhouette used by DeviceView
 
 
 def player(screen, shell, backdrop=controls.BG):

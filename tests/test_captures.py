@@ -23,7 +23,7 @@ for i, pause in enumerate((0.2, 1.3, 0.1, 1.4)):
     rec.write(Image.new('RGB', g.DEVICE_SIZE, (40 * i, 80, 120))); time.sleep(pause)
 err = rec.stop()
 w, h, n, d = probe(tmp/'plain.mp4')
-ok(err is None and (w, h) == (870, 1328), f'video written at twice the size: {w}x{h}, error {err}')
+ok(err is None and (w, h) == tuple(v * 2 for v in g.DEVICE_SIZE), f'video written at twice the size: {w}x{h}, error {err}')
 ok(2.9 <= d <= 3.3 and 58 <= n <= 66, f'video keeps real time: {d:.2f}s, {n} frames for 3.0s of recording')
 
 ok(str(g.default_captures_dir()).endswith('/Videos/Q2 Emulator') and str(g.default_captures_dir()).startswith('/mnt/c/'),
@@ -54,6 +54,8 @@ g.Settings(work).set('captures', str(caps))
 gui = g.EmulatorGUI(work=work)
 win = gui.window
 E = lambda x, y: types.SimpleNamespace(x=x, y=y)
+SX, SY = g.SCREEN_AT
+SE = lambda x, y: E(SX + x, SY + y)
 def pump(seconds):
     end = time.time() + seconds
     while time.time() < end:
@@ -79,10 +81,10 @@ gui._device_var.set(True)
 
 # touch marks and button flashes show on the device image
 before = gui._shown
-gui._on_press(E(30 + 100, 27 + 150)); pump(0.15)
+gui._on_press(SE(100, 150)); pump(0.15)
 marks = gui._marks()
-ok(marks and marks[0][0] == 'touch' and marks[0][1:3] == (130, 177), f'touch mark where the mouse is: {marks}')
-gui._on_release(E(130, 177)); pump(0.4)
+ok(marks and marks[0][0] == 'touch' and marks[0][1:3] == (SX + 100, SY + 150), f'touch mark where the mouse is: {marks}')
+gui._on_release(E(SX + 100, SY + 150)); pump(0.4)
 ok(gui._marks() == (), 'touch mark fades after release')
 gui._key('centre'); win.update()
 ok(gui._marks() == (('button', *g.BUTTON_AT['center']),), 'centre button lights on Enter')
@@ -95,17 +97,17 @@ gui._record(); rec_t0 = time.time(); pump(0.5)
 ok(gui.recorder is not None and 'Stop' in gui._rec_btn.cget('text'), f'recording: button reads {gui._rec_btn.cget("text")!r}')
 gui._key('return'); pump(0.5)
 gui._wheel(2); pump(0.4)
-gui._on_press(E(110, 320)); pump(0.1); gui._on_release(E(110, 320)); pump(0.6)       # tap at screen (80, 293)
+gui._on_press(SE(80, 293)); pump(0.1); gui._on_release(SE(80, 293)); pump(0.6)       # tap at screen (80, 293)
 shot('b2_4_recording')
-gui._on_press(E(230, 300)); pump(0.05); gui._on_drag(E(230, 250)); pump(0.05); gui._on_drag(E(230, 150)); pump(0.05)
-gui._on_release(E(230, 150)); pump(0.7)                                             # swipe up
+gui._on_press(SE(200, 273)); pump(0.05); gui._on_drag(SE(200, 223)); pump(0.05); gui._on_drag(SE(200, 123)); pump(0.05)
+gui._on_release(SE(200, 123)); pump(0.7)                                             # swipe up
 rec_len = time.time() - rec_t0; gui._record()
 end = time.time() + 15
 while time.time() < end and 'Video saved' not in gui.status.cget('text'): pump(0.1)   # saved on a worker thread
 mp4 = sorted(caps.glob('*.mp4'))
 ok(len(mp4) == 1 and 'Video saved' in gui.status.cget('text'), f'status after recording: {gui.status.cget("text")}')
 w, h, n, d = probe(mp4[0])
-ok((w, h) == (870, 1328) and abs(d - rec_len) <= 0.5, f'recorded video: {w}x{h}, {d:.2f}s for {rec_len:.2f}s of recording, {n} frames')
+ok((w, h) == tuple(v * 2 for v in g.DEVICE_SIZE) and abs(d - rec_len) <= 0.5, f'recorded video: {w}x{h}, {d:.2f}s for {rec_len:.2f}s of recording, {n} frames')
 steps = mp4[0].with_suffix('.steps.txt').read_text()
 print('   steps file:', steps.replace('\n', ' '))
 ok('key return' in steps and 'wheel 2' in steps and 'tap 80 293' in steps and 'swipe 200 273 200 123' in steps, 'steps file has the key, wheel, tap and swipe')
@@ -120,7 +122,7 @@ ok(rp.did == ['key', 'wheel', 'tap', 'swipe'], f'steps file replays through q2em
 # a frame from the middle of the video shows the device, not black
 subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-ss', '1.5', '-i', str(mp4[0]), '-frames:v', '1', str(SHOTS/'b2_video_frame.png')])
 fr = Image.open(SHOTS/'b2_video_frame.png').convert('RGB')
-ok(fr.size == (870, 1328) and len(fr.getcolors(100000) or range(999)) > 50, 'a frame from the video shows the player')
+ok(fr.size == tuple(v * 2 for v in g.DEVICE_SIZE) and len(fr.getcolors(100000) or range(999)) > 50, 'a frame from the video shows the player')
 
 # a saved capture is announced in the window, with where it went
 ok(gui.overlay.is_open and gui.overlay.kind == 'note', 'a note in the window says the video was saved, with its path')
@@ -133,8 +135,8 @@ for dw, dh in ((0, 0), (220, 300), (-90, -260), (520, 0)):
     win.geometry(f'{w0 + dw}x{h0 + dh}'); pump(0.7)
     s, (ox, oy) = gui.scale, gui.origin
     cw, ch, (vw, vh) = gui.canvas.winfo_width(), gui.canvas.winfo_height(), gui.view_size
-    fits = vw <= cw and vh <= ch and (cw - vw <= 1 or ch - vh <= 1) and abs(vw / vh - 435 / 664) < 0.01
-    gui._on_press(E(ox + (30 + 100.5) * s, oy + (27 + 150.5) * s)); gui._on_release(E(0, 0)); pump(0.15)
+    fits = vw <= cw and vh <= ch and (cw - vw <= 1 or ch - vh <= 1) and abs(vw / vh - g.DEVICE_SIZE[0] / g.DEVICE_SIZE[1]) < 0.01
+    gui._on_press(E(ox + (SX + 100.5) * s, oy + (SY + 150.5) * s)); gui._on_release(E(0, 0)); pump(0.15)
     first = [t for t in got if t[0] == 'touch' and t[4]][-1]
     ok(fits and first[1:3] == (100, 150), f'window {w0 + dw}x{h0 + dh}: player {vw}x{vh} fits its {cw}x{ch} space, click lands at {first[1:3]}')
     if dw: shot(f'b2_5_window_{w0 + dw}x{h0 + dh}')
@@ -167,9 +169,9 @@ pump(0.3)
 # a swipe that starts on the frame above the screen and slides onto it begins at the screen's very edge:
 # the firmware opens its panel only for a swipe from the top edge, which a mouse cannot hit by itself
 got.clear(); s, (ox, oy) = gui.scale, gui.origin
-gui._on_press(E(ox + (30 + 187) * s, oy + (27 - 12) * s)); pump(0.05)
+gui._on_press(E(ox + (SX + 187) * s, oy + (SY - 12) * s)); pump(0.05)
 none_yet = not got
-gui._on_drag(E(ox + (30 + 187) * s, oy + (27 + 9) * s)); pump(0.05); gui._on_drag(E(ox + (30 + 187) * s, oy + (27 + 150) * s)); pump(0.05)
+gui._on_drag(E(ox + (SX + 187) * s, oy + (SY + 9) * s)); pump(0.05); gui._on_drag(E(ox + (SX + 187) * s, oy + (SY + 150) * s)); pump(0.05)
 gui._on_release(E(0, 0)); pump(0.2)
 touches = [t for t in got if t[0] == 'touch']
 ok(none_yet and touches and touches[0][1:] == (187, 0, True, True) and touches[1][1:3] == (187, 9) and touches[-1][3] is False,
@@ -199,7 +201,7 @@ gui.runner.q2.work = None; pump(0.3)
 got.clear(); gui._notice = None; gui.runner.q2.off = True; pump(0.3)
 ok(gui._asleep and 'Screen off' in gui.status.cget('text') and not ImageChops.difference(gui._clean, g.SLEEP_SCREEN).getbbox(),
    f'the player switching its screen off shows as off: {gui.status.cget("text")[:60]}')
-gui._wheel(1); gui._on_press(E(130, 177)); gui._on_release(E(0, 0)); gui._key('play'); pump(0.3)
+gui._wheel(1); gui._on_press(E(SX + 100, SY + 150)); gui._on_release(E(0, 0)); gui._key('play'); pump(0.3)
 ok(got == [('key', 'centre')], f'while it is off, a wheel turn, a click and a key only press its power key, once: {got}')
 gui.runner.q2.off = False; pump(0.3)
 ok(not gui._asleep and 'Running' in gui.status.cget('text'), 'and it is back when the firmware switches the screen on')
@@ -210,7 +212,7 @@ def extra_windows():
 got.clear()
 gui._more_popup(); pump(0.3); shot('b3_menu')
 ok(gui.overlay.kind == 'menu' and not extra_windows(), 'More opens as a panel inside the window')
-gui._on_press(types.SimpleNamespace(x=130, y=177, widget=gui.canvas)); gui._on_release(E(0, 0)); pump(0.1)
+gui._on_press(types.SimpleNamespace(x=SX + 100, y=SY + 150, widget=gui.canvas)); gui._on_release(E(0, 0)); pump(0.1)
 ok(not gui.overlay.is_open and not got, 'a click outside the menu closes it, and is not also a touch on the player')
 gui._help(); pump(0.3); shot('b3_help')
 ok(gui.overlay.kind == 'help' and not extra_windows(), 'Help opens as a panel inside the window')
