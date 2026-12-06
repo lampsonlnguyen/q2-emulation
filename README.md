@@ -14,7 +14,7 @@ For developers: Boot the actual firmware in a virtual environment, complete with
 
 Up and running in three steps:
 
-1. **Download [Q2Emulator.exe](https://github.com/bryanmario/q2-emulator/releases/latest)** and put it in a folder of its own.
+1. **Download [Q2Emulator.exe](https://github.com/lampsonlnguyen/q2-emulation/releases/latest)** and put it in a folder of its own.
 2. **Double-click it.** It sets itself up on the first launch, then opens in seconds.
 3. **Click Firmware** and open your `update.tar` or firmware ZIP. Bring your own firmware; none is included.
 

@@ -100,3 +100,7 @@ Measuring mode's "at least N s of a Q2's processor" uses the whole-number rate, 
 ### Desktop enclosure artwork
 
 The desktop window and device-inclusive captures share the same Q2 reference artwork as the web emulator. The black finish uses the supplied banner crop; the other five finishes recolor its original shading. The native display stays 375 × 320, while the full enclosure canvas is 468 × 744 (device videos are 936 × 1488). The Windows packaging script includes `emulator/q2-face.png`; screen-only captures and input coordinates remain native. Run `python3 tests/test_device_art.py` for the headless rendering checks.
+
+### Automated Windows releases
+
+The `Release desktop emulator` workflow packages the current desktop sources using `packaging/release-desktop.ps1` on a Windows runner. It reads the pinned, SHA-256 verified upstream 1.3.0 launcher's embedded WSL rootfs and native binaries without running the executable, builds the local launcher and verifies its embedded resources. This is appropriate while the engine, shim, WSL packages and native QEMU components match upstream; update the pinned runtime or use the full `build.ps1` build if those dependencies change. A change to `packaging/desktop-release.json` on main triggers the workflow; manual reruns are also available. Update the release notes and version together. The pipeline publishes the executable and checksum only after packaging succeeds, and does not overwrite an existing release.

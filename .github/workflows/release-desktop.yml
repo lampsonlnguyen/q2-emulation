@@ -1,0 +1,65 @@
+name: Release desktop emulator
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'packaging/desktop-release.json'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: desktop-release
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - name: Preserve source line endings
+        shell: powershell
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test artwork
+        shell: powershell
+        run: |
+          python -m pip install Pillow
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tests/test_device_art.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m py_compile emulator/emulator_gui.py emulator/device_view.py emulator/simulator_device.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Check release version
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $release = Get-Content packaging/desktop-release.json -Raw | ConvertFrom-Json
+          if ($release.version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid release version' }
+          $ErrorActionPreference = 'Continue'
+          gh release view $release.version --repo $env:GITHUB_REPOSITORY 2>$null
+          if ($LASTEXITCODE -eq 0) { throw 'Release already exists; refusing to overwrite' }
+          exit 0
+      - name: Build and verify Windows launcher
+        shell: powershell
+        run: |
+          & ./packaging/release-desktop.ps1 -Project . -Out "$env:RUNNER_TEMP\q2-release" -Work "$env:RUNNER_TEMP\q2-desktop-build"
+      - name: Save validated executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: Q2Emulator-Windows
+          path: |
+            ${{ runner.temp }}/q2-release/Q2Emulator.exe
+            ${{ runner.temp }}/q2-release/SHA256SUMS.txt
+          if-no-files-found: error
+      - name: Publish release
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $release = Get-Content packaging/desktop-release.json -Raw | ConvertFrom-Json
+          gh release create $release.version "$env:RUNNER_TEMP\q2-release\Q2Emulator.exe" "$env:RUNNER_TEMP\q2-release\SHA256SUMS.txt" --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title $release.title --notes-file packaging/desktop-release-notes.md --latest
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
