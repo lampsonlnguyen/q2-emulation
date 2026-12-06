@@ -37,6 +37,15 @@ mkdir -p "$root/sys/devices/i2c-0/0-0062" "$root/sys/class/power_supply/battery"
 echo 100 > "$root/sys/devices/i2c-0/0-0062/cw2015_capacity"
 echo 4200 > "$root/sys/devices/i2c-0/0-0062/cw2015_voltage"
 echo Full > "$root/sys/class/power_supply/battery/status"
+# These paths were identified in the pinned 1.9.4 firmware inventory.
+# Expose an unplugged virtual USB controller, not a mass-storage gadget.
+mkdir -p "$root/sys/class/udc/13500000.otg" "$root/sys/module/dwc2/parameters" "$root/sys/module/usb_f_mass_storage/parameters"
+printf '%s\n' 'not attached' > "$root/sys/class/udc/13500000.otg/state"
+printf '%s\n' 0 > "$root/sys/module/dwc2/parameters/pc_link"
+printf '%s\n' 0 > "$root/sys/module/usb_f_mass_storage/parameters/pc_check"
+# Linux power_supply voltage_now is expressed in microvolts.
+printf '%s\n' 4200000 > "$root/sys/class/power_supply/battery/voltage_now"
+log DEVICES "Synthetic USB disconnected and battery voltage available"
 for name in null zero random urandom tty; do
     touch "$root/dev/$name"
     mount --bind "/dev/$name" "$root/dev/$name" || fail "bind $name failed"
@@ -91,6 +100,15 @@ touch "$root/sys/hynitron_debug/hyngescontrol"
 log DEVICES "Prepared virtual touch gesture control; USB gadget unavailable"
 # Offline control service mirrors the desktop socket protocol without claiming
 # internet access. Do not launch a real radio driver in the Malta guest.
+# A real kernel interface for the simulated Wi-Fi control plane. No default
+# route or fabricated internet connectivity: browser networking is separate.
+if ip link add wlan0 type dummy 2>/dev/null || [ -d /sys/class/net/wlan0 ]; then
+    ip link set wlan0 up || true
+    log WIFI "Virtual wlan0 interface present (offline)"
+    echo Q2_WLAN_READY
+else
+    log WIFI "Virtual wlan0 unavailable; retaining control-only mode"
+fi
 standin usr/sbin/wpa_supplicant 'exit 0'
 standin sbin/udhcpc 'exit 1'
 mkdir -p "$root/var/run/wpa_supplicant"
@@ -177,14 +195,14 @@ while kill -0 "$demo_pid" 2>/dev/null; do
     if [ $((sample_tick % 5)) -eq 0 ]; then
         cat /proc/meminfo > "$root/tmp/q2bridge/meminfo.tmp" && mv "$root/tmp/q2bridge/meminfo.tmp" "$root/tmp/q2bridge/meminfo"
     fi
-    if [ $((sample_tick % 15)) -eq 0 ]; then
+    if [ $((sample_tick % 60)) -eq 0 ] && [ "$sample_tick" -ne 0 ]; then
         {
             echo "guest uptime: $(cat /proc/uptime)"
             cat /proc/loadavg
             for task in /proc/"$demo_pid"/task/*; do
                 [ -r "$task/stat" ] || continue
-                cat "$task/stat" 2>/dev/null || true
-                cat "$task/wchan" 2>/dev/null || true
+                IFS= read -r stat < "$task/stat" && printf "%s\n" "$stat"
+                IFS= read -r wchan < "$task/wchan" && printf "%s\n" "$wchan"
                 echo
             done
             ps

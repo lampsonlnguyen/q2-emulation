@@ -23,3 +23,7 @@ M2 will investigate MIPS QEMU-Wasm support and browser isolation requirements. N
 ### Ring navigation reference
 
 The emulator uses the bezel and wheel proportions from the supplied ring design. The black finish uses the reference face; the other five finishes use CSS with the same geometry. The live 375 × 320 canvas remains driven by the firmware bridge. Open `runtime/ring.html` for the independent artist/album/track demo; its sample library and synthesized audio are unrelated to the guest SD card.
+
+### Consolidated web development
+
+The performance branch is integrated into main, including guest framebuffer notifications, input batching, simulated hardware and opt-in profiling. The previous deployment guard and ring interface are preserved. The initial static M1 preview is archived at `legacy-preview/`; it does not execute firmware. M2 build and boot fixes are already superseded by the current runtime and CI.
