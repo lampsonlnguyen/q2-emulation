@@ -33,6 +33,7 @@ jobs:
           python -m py_compile emulator/emulator_gui.py emulator/device_view.py emulator/simulator_device.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Check release version
+        id: release_check
         shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}
@@ -41,13 +42,20 @@ jobs:
           if ($release.version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid release version' }
           $ErrorActionPreference = 'Continue'
           gh release view $release.version --repo $env:GITHUB_REPOSITORY 2>$null
-          if ($LASTEXITCODE -eq 0) { throw 'Release already exists; refusing to overwrite' }
+          if ($LASTEXITCODE -eq 0) {
+            Write-Host 'Release already exists; skipping duplicate build and publication'
+            Add-Content $env:GITHUB_OUTPUT 'exists=true'
+          } else {
+            Add-Content $env:GITHUB_OUTPUT 'exists=false'
+          }
           exit 0
       - name: Build and verify Windows launcher
+        if: steps.release_check.outputs.exists == 'false'
         shell: powershell
         run: |
           & ./packaging/release-desktop.ps1 -Project . -Out "$env:RUNNER_TEMP\q2-release" -Work "$env:RUNNER_TEMP\q2-desktop-build"
       - name: Save validated executable
+        if: steps.release_check.outputs.exists == 'false'
         uses: actions/upload-artifact@v4
         with:
           name: Q2Emulator-Windows
@@ -56,6 +64,7 @@ jobs:
             ${{ runner.temp }}/q2-release/SHA256SUMS.txt
           if-no-files-found: error
       - name: Publish release
+        if: steps.release_check.outputs.exists == 'false'
         shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}

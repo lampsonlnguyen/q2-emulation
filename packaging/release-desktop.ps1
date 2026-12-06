@@ -68,7 +68,10 @@ $exe = Join-Path $Out 'Q2Emulator.exe'
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path $exe -PathType Leaf)) { throw 'Launcher compilation failed' }
 
 # Inspect the new launcher without starting WSL; verify embedded app files against source.
-$built = [Reflection.Assembly]::ReflectionOnlyLoadFrom($exe)
+# Load the freshly compiled launcher into a separate context. Both launchers
+# have the same assembly identity; reflection-only LoadFrom may reuse the old one.
+# Loading bytes from our own compiled output does not invoke its entry point.
+$built = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($exe))
 $verifiedZip = Join-Path $Work 'verify-app.zip'
 $verifiedLinux = Join-Path $Work 'verify-linux.tar.gz'
 $verifiedVersion = Join-Path $Work 'verify-version.txt'
