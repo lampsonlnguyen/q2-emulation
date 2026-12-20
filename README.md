@@ -54,7 +54,8 @@ True hardware emulation of the Q2 isn't possible yet. This is as close as it get
 |---|---|
 | **Real** | Your Firmware (its code, screens and logic), Memory Size (128 MB), Dual-Core Limit, Touch, Wheel and Button Timing (all measured on a real Q2). |
 | **Simulated** | Display, Touch, Wheel, Buttons, SD Card, Battery (always full), Wi-Fi (one network, through your PC's connection), Bluetooth (turns on, finds no devices). |
-| **Not Available** | Sound, Real Time Playback (a track opens in Now Playing but does not progress), Bluetooth and Wi-Fi Connections to real devices and networks, Charge/Discharge, or anything else that needs the hardware itself. |
+| **Experimental** | Sound, through your PC's speakers, from apps that play it themselves (internet radio, for example). Not songs in the stock music player. |
+| **Not Available** | Song Playback in the stock music player (a track opens in Now Playing but does not progress), Bluetooth and Wi-Fi Connections to real devices and networks, Charge/Discharge, or anything else that needs the hardware itself. |
 
 **Speed is not the same as on a real Q2.** The emulator runs on your PC, not on the Q2's chip. Menus and lists run faster here than on the player (2x or more). Some apps and games may run slower. So if something feels fast or slow here, it may not feel that way on the player.
 

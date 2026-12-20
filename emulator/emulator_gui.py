@@ -435,6 +435,7 @@ class FirmwareRunner:
         self.sd_card = None
         self.internet = False     # the pretend Wi-Fi with this PC's internet behind it (wifi.py), from the next start
         self.measure = False      # count the instructions the firmware executes (q2emu.COUNT), from the next start
+        self.muted = False        # the player's sound (sound.py) is not heard; takes effect at once
         self.firmware = None      # the firmware file last asked for
         self.state = 'idle'
         self.message = ''         # the current step, or what went wrong
@@ -515,7 +516,7 @@ class FirmwareRunner:
             prepare(self.root, self.sd_card, strace, **net, **({'count': True} if self.measure and can_count() else {}))
             self.message = 'Starting the player...'
             self.log = open(self.work / 'demo.log', 'wb')
-            self.q2 = Q2(self.root, self.log, **net)
+            self.q2 = Q2(self.root, self.log, **net, **({'muted': True} if self.muted else {}))
             if self._closing:  # the window was closed while this was loading
                 self.stop()
                 return
@@ -563,6 +564,11 @@ class FirmwareRunner:
         q2 = self.q2
         peak = getattr(q2, 'peak', None) if q2 and self.running else None
         return peak if peak and peak[1] else None
+
+    def mute(self, muted):
+        self.muted = muted
+        speaker = getattr(self.q2, 'speaker', None)
+        if speaker: speaker.muted = muted
 
     def instructions(self):
         """The instructions the firmware has executed since it was loaded, in measuring mode; else None."""
@@ -662,6 +668,7 @@ class EmulatorGUI:
                                           and os.path.isdir(remembered_sd) else None)
         self.runner.internet = bool(self.settings.get('internet', False)) and bool(internet_tool())
         self.runner.measure = bool(self.settings.get('measure', False)) and can_count()
+        self.runner.muted = not self.settings.get('sound', True)
         remembered_fw = self.settings.get('firmware')
         self.last_firmware = (pathlib.Path(remembered_fw) if remembered_fw
                               and os.path.isfile(remembered_fw) else None)
@@ -934,6 +941,7 @@ class EmulatorGUI:
             self._agent_var.set(not self._agent_var.get())
             self._toggle_agent()
         o.row('AI Agent Control', agent, checked=self._agent_var.get())
+        o.row('Sound (Experimental)', self._toggle_sound, checked=not self.runner.muted)
         o.row('Internet (Emulator Wi-Fi)', self._toggle_internet, checked=self.runner.internet)
         if can_count():
             o.row('Measuring Mode', self._toggle_measure, checked=self.runner.measure)
@@ -1640,6 +1648,13 @@ class EmulatorGUI:
         self._say('Setting up Internet (one time, a few seconds)...', 60)
         self._bg(get_internet_tool, lambda ok: self._internet_set(True) if ok is True else self._say(
             "Internet couldn't be set up. This PC must be online the first time (it downloads one small package).", 14))
+
+    def _toggle_sound(self):
+        """The player's sound through this PC's speakers (sound.py), on or off, at once."""
+        self.runner.mute(not self.runner.muted)
+        self.settings.set('sound', not self.runner.muted)
+        self._say('Sound: Off.' if self.runner.muted else
+                  'Sound: On, but Measuring Mode keeps the player silent.' if self.runner.measure else 'Sound: On.', 8)
 
     def _toggle_measure(self):
         """Measuring mode on or off: the firmware's instructions are counted, from the player's next start."""

@@ -24,6 +24,9 @@ if you change `shim.c`. It also needs QEMU's `qemu-mipsel-static`, version 11.1.
   linked ones, such as Q2 Pod's App Store apps), through a seccomp filter on the sandbox
 - `emulator/wifi.py` the pretend Wi-Fi: it answers as `wpa_supplicant`, and `slirp4netns` gives the sandbox
   an interface named `wlan0` that leads out through the PC
+- `emulator/sound.py` the player's sound (experimental): ALSA in the sandbox writes 44.1 kHz stereo to a pipe, and
+  it is played through PulseAudio (WSLg) at the speed it is heard. `sound.log`, in the work folder
+  (`~/.cache/q2emu`), says when a program played something. Measuring mode keeps the silent devices
 - `emulator/q2count.c`, `emulator/q2count_run.c` measuring mode: a QEMU plugin that counts instructions, and
   the launcher that starts each program under it. `tools/build_count.sh` builds them, with a second QEMU
   (the same 11.1.3, source unchanged, built with plugins), into `bin/count/`

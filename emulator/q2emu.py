@@ -16,6 +16,7 @@ import argparse, fcntl, hashlib, mmap, os, pathlib, re, shlex, shutil, signal, s
 HERE = pathlib.Path(__file__).resolve().parent
 if str(HERE) not in sys.path: sys.path.insert(0, str(HERE))
 import drives  # the drive lock (drives.py)
+import sound  # the player's sound (sound.py)
 XRES, YRES = 320, 375                      # the panel's own portrait frame; the screen is it turned upright
 EVENT = struct.Struct('<iiHHi')            # struct input_event, MIPS32
 EV_SYN, EV_KEY, EV_ABS, ABS_X, ABS_Y, ABS_PRESSURE, BTN_TOUCH = 0, 1, 3, 0, 1, 0x18, 0x14a
@@ -28,9 +29,10 @@ DEVICES = {'keys': 'event1', 'touch': 'event2', 'wheel': 'event3', 'bt': 'event4
 WHEEL_TICK, WHEEL_STEP, SAMPLE_S = 28, 6, 0.012  # units a tick at 50% sensitivity; a report's travel and period
 BINFMT = (r':q2mipsel:M::\x7fELF\x01\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x08\x00:'
           r'\xff\xff\xff\xff\xff\xff\xff\x00\x00\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff:{qemu}:F')
-# The DAC's PCMs, silent: alsa.conf loads alsa.conf.d before the Q2's own /mnt/data/asound.conf.
-# ponytail: a null PCM takes samples as fast as they are written, so a song's position runs ahead of the
-# clock; a PCM paced to its rate (a shim over snd_pcm_writei, or an ALSA "file" plugin behind a rate limit).
+# The DAC's PCMs, silent. Measuring
+# mode only: sound.SOUND, used otherwise, converts samples inside the program that plays them, work a real Q2
+# does not do and the count would include.
+# ponytail: a null PCM takes samples as fast as they are written, so a song's position runs ahead of the clock.
 ASOUND = '''pcm.!hw { @args [ CARD DEV SUBDEV ] @args.CARD { type string default "0" } @args.DEV { type integer default 0 } @args.SUBDEV { type integer default -1 } type null }
 pcm.!plughw { @args [ CARD DEV SUBDEV ] @args.CARD { type string default "0" } @args.DEV { type integer default 0 } @args.SUBDEV { type integer default -1 } type null }
 pcm.!default { type null }
@@ -341,6 +343,20 @@ def can_count():
     return (COUNT/'q2count-run').is_file() and (COUNT/'qemu-mipsel').is_file() and (COUNT/'libq2count.so').is_file()
 
 
+ALSA_MARK = '\n# -- Q2 Emulator: the sound devices; written again at each start --\n'
+
+
+def alsa_devices(root, devices):
+    """Put the sound devices in ALSA's main configuration file, at its end, where they win over its own.
+    Not in a file in alsa.conf.d: libasound finds those with the 32-bit scandir(), which fails on a PC's
+    ext4 (see readdir in shim.c), and then opens the real hardware: "No such file or directory"."""
+    conf = root/'usr/share/alsa/alsa.conf'
+    conf.parent.mkdir(parents=True, exist_ok=True)
+    own = conf.read_text(errors='surrogateescape').split(ALSA_MARK)[0] if conf.exists() else ''
+    conf.write_text(own + ALSA_MARK + devices, errors='surrogateescape')
+    (conf.parent/'alsa.conf.d/99-q2emu.conf').unlink(missing_ok=True)  # where they were before
+
+
 def prepare(root, sd, strace=False, qemu_env='', internet=False, count=False):
     """The device nodes' stand-ins, the mounts and the binfmt_misc rule the firmware's programs run through."""
     # ponytail: Ubuntu 24.04's qemu-user-static 8.2.2 deadlocks under demo (every thread waits on one of
@@ -413,8 +429,7 @@ def prepare(root, sd, strace=False, qemu_env='', internet=False, count=False):
     backlight = symbol(root/'release/bin/demo', 'g_backlight_status')
     env = (f'Q2EMU_BL_ADDR=0x{backlight:x} ' if backlight else '') + (STRACE if strace else '') + (qemu_env + ' ' if qemu_env else '')
     (root/'q2emu-start.sh').write_text(START.replace('LD_PRELOAD=', env + 'LD_PRELOAD='))
-    (root/'usr/share/alsa/alsa.conf.d').mkdir(parents=True, exist_ok=True)
-    (root/'usr/share/alsa/alsa.conf.d/99-q2emu.conf').write_text(ASOUND)
+    alsa_devices(root, ASOUND if count else sound.SOUND)
     (root/'q2emu-start.sh').chmod(0o755)
 
 
@@ -491,7 +506,7 @@ TETHER = 'exec 3<&0; ( cat <&3 >/dev/null 2>&1; kill -KILL $$ ) & exec %s sh -c 
 class Q2:
     """The running firmware: its screen and its input devices."""
 
-    def __init__(self, root, log, internet=False):
+    def __init__(self, root, log, internet=False, muted=False):
         self.root = root
         self.wifi = self._slirp = None
         # One listening socket a device: the shim connects each open of /dev/input/eventN to it, and an
@@ -505,6 +520,8 @@ class Q2:
             server.listen(16)
             server.setblocking(False)
             self.servers[k] = server
+        self.sound_log = open(root.parent/'sound.log', 'w')
+        self.speaker = sound.Speaker(root/'tmp/q2emu/audio.fifo', muted, self.sound_log)
         # A box of its own. The firmware runs as root and treats the machine as its Q2: its watchdog
         # (checkappprocess.sh) and power-off run `reboot`, it sets the clock, loads modules and configures
         # the network. So: its own PID, network, IPC and UTS namespaces (a reboot reaches only this script's
@@ -640,6 +657,8 @@ class Q2:
         for s in [*self.servers.values(), *(r for rs in self.readers.values() for r in rs)]:
             s.close()
         self._ended.set()
+        self.speaker.stop()
+        self.sound_log.close()
         if self.screen: self.screen.stop()
         if self.wifi: self.wifi.stop()
         if self._slirp and self._slirp.poll() is None:
