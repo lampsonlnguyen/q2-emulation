@@ -19,7 +19,7 @@ jobs:
         run: web/engine/test/stamp.sh check
       - run: sudo apt-get update && sudo apt-get install -y clang lld qemu-user-static
       - name: Rebuild the core
-        run: web/engine/build.sh /tmp/rebuilt.wasm
+        run: web/engine/build.sh /tmp/rebuilt.wasm && web/engine/guest/build.sh /tmp/rebuilt.so
       - name: CPU against QEMU
         run: node web/engine/test/cpu.mjs 0 60
       - name: Download pinned upstream firmware for testing only
@@ -28,6 +28,8 @@ jobs:
           echo 'f869cc68813671d58890ea7c03c1b01ff025c93fd538afebeacf3fe0aef204c2  update.tar' | sha256sum -c -
       - name: Boot and use the firmware
         run: node web/engine/test/firmware.mjs update.tar
+      - name: The Q2's internet, against a pretend one
+        run: node web/engine/test/net.mjs update.tar
       - name: The same in Chrome
         run: |
           mkdir -p /tmp/pw && cd /tmp/pw && npm init -y >/dev/null && npm install --no-audit --no-fund playwright@1.51.1 && npx playwright install --with-deps chromium && cd -

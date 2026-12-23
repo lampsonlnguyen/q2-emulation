@@ -1,6 +1,7 @@
-// Runs the Q2 core off the page's own thread. Messages in: boot, input, audio, save. Out: see post() calls.
-import {Q2Core} from './core.js?v=6';
-let core = null, audioOn = false, stopped = false, busy = 0, frames = 0, statsAt = 0, drawnAt = 0, last = null, saved = {3: 0, 4: 0};
+// Runs the Q2 core off the page's own thread. Messages in: boot, input, audio, save, file. Out: see post() calls.
+import {Q2Core} from './core.js?v=7';
+import {Net} from './net.js?v=7';
+let core = null, net = null, audioOn = false, stopped = false, busy = 0, frames = 0, statsAt = 0, drawnAt = 0, last = null, saved = {3: 0, 4: 0};
 const post = (type, data = {}, transfer = []) => self.postMessage({type, ...data}, transfer);
 const lines = []; let linesTimer = 0;
 function log(text) { // in batches: the firmware can write a great deal
@@ -42,21 +43,24 @@ self.onmessage = async ({data: m}) => {
   try {
     switch (m.type) {
       case 'boot': {
-        const wasm = await (await fetch(new URL('q2core.wasm?v=' + m.version, import.meta.url))).arrayBuffer();
+        const get = async name => { const a = await fetch(new URL(name + '?v=' + m.version, import.meta.url)); if (!a.ok) throw Error(name + ' could not be loaded'); return a.arrayBuffer(); };
+        const [wasm, libcurl] = await Promise.all([get('q2core.wasm'), m.internet ? get('libcurl-q2.so') : null]);
+        if (m.internet) net = new Net({log, answer: (...a) => { const r = core.answer(...a); later(0); return r; }, askFile: f => post('need-file', f), dropFile: id => post('drop-file', {id})});
         core = await Q2Core.create(wasm, {
-          log, audio: pcm => audioOn && post('audio', {pcm: pcm.buffer}, [pcm.buffer]),
+          log, net: (id, bytes) => net?.request(id, bytes), audio: pcm => audioOn && post('audio', {pcm: pcm.buffer}, [pcm.buffer]),
           event: (kind, a) => {
             const name = {1: 'ended', 2: 'drawn', 3: 'reboot', 4: 'off'}[kind];
             if (name === 'reboot' || name === 'off') stopped = true;
             setTimeout(() => post('event', {name, status: a}), 0);
           }});
-        audioOn = m.audio; core.boot(new Uint8Array(m.firmware), m.sd, m.settings, {audio: audioOn});
+        audioOn = m.audio; core.boot(new Uint8Array(m.firmware), m.sd, m.settings, {audio: audioOn, libcurl: libcurl && new Uint8Array(libcurl)});
         m.sd = m.settings = m.firmware = null;
         saved = {3: core.x.q2_changes(3), 4: core.x.q2_changes(4)}; statsAt = performance.now(); post('started'); later(0); break;
       }
       case 'input': if (core) { core.input(m.device, m.events); later(0); } break;
       case 'audio': audioOn = m.on; core?.x.q2_audio(m.on ? 1 : 0); break;
       case 'save': post('saved', {id: m.id, ...(core ? save(m.force) : {})}); break;
+      case 'file': net?.file(m.id, m.bytes ? new Uint8Array(m.bytes) : null); break;
       case 'processes': core?.x.q2_ps(); break;
     }
   } catch (e) { post('error', {id: m.id, message: e.message, stack: e.stack}); }

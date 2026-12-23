@@ -37,3 +37,5 @@
 .player .wheel button:focus-visible{outline:2px solid #ff9c70;outline-offset:-2px}
 .stage-heading a{white-space:nowrap}
 @media(max-width:760px){.player{max-width:355px}}
+
+.net-file .actions{justify-content:flex-start}.net-file{width:min(100%,440px);border:1px solid var(--accent);background:var(--surface);border-radius:14px;padding:16px}.net-file[hidden]{display:none}.net-file p{margin:8px 0;color:var(--muted)}a.button{display:inline-flex;align-items:center;min-height:44px;padding:9px 12px;border-radius:8px;background:var(--accent);color:#13251c;font-weight:700;text-decoration:none}

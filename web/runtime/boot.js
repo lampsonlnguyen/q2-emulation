@@ -1,8 +1,8 @@
-import {listReleases,bundledReleases} from './releases.js?v=6';
-import {firmwareBytes,loadFiles,saveFiles,importFiles,loadSettings,saveSettings,loadFirmwareLibrary,saveFirmwareLibrary} from './storage.js?v=6';
-import {createAudio} from './audio.js?v=6';
-import {log,draw,connectInput,download} from './session.js?v=6';
-const VERSION = 6; // of the runtime's files, so that a browser never mixes two
+import {listReleases,bundledReleases} from './releases.js?v=7';
+import {firmwareBytes,loadFiles,saveFiles,importFiles,loadSettings,saveSettings,loadFirmwareLibrary,saveFirmwareLibrary} from './storage.js?v=7';
+import {createAudio} from './audio.js?v=7';
+import {log,draw,connectInput,download} from './session.js?v=7';
+const VERSION = 7; // of the runtime's files, so that a browser never mixes two
 const el = id => document.getElementById(id);
 const status = message => { el('status').textContent = message; log('STATUS',message); };
 const start = el('start');
@@ -125,7 +125,7 @@ function saveSession(reason,force=false){
   });
 }
 el('sd-save').onclick=async()=>{const ok=await saveSession('manual',true);el('sd-status').textContent=ok?'Saved. '+sdFiles.length+' files on the card.':'Saving failed: see the session log.';};
-el('sd-export').onclick=async()=>{try{await saveSession('export',true);const {zip}=await import('./zip.js?v=6');download(zip(sdFiles),'q2-sd.zip');}catch(e){log('STORAGE_ERROR',e.message);}};
+el('sd-export').onclick=async()=>{try{await saveSession('export',true);const {zip}=await import('./zip.js?v=7');download(zip(sdFiles),'q2-sd.zip');}catch(e){log('STORAGE_ERROR',e.message);}};
 function extractSquashfs(bytes) {
   const magic = data => data.length >= 4 && data[0] === 0x68 && data[1] === 0x73 && data[2] === 0x71 && data[3] === 0x73;
   if (magic(bytes)) return bytes;
@@ -150,7 +150,7 @@ function extractSquashfs(bytes) {
   }
   throw new Error('No recovery-update/rootfs.squashfs in archive');
 }
-const controls=['firmware','firmware-list','firmware-delete','sd-files','sd-folder','sd-clear','settings-clear'];
+const controls=['internet','firmware','firmware-list','firmware-delete','sd-files','sd-folder','sd-clear','settings-clear'];
 function setRunning(on){
   running=on;start.disabled=on||!validatedFirmware;el('stop').disabled=reset.disabled=el('sd-save').disabled=!on;
   for(const id of controls)el(id).disabled=on;
@@ -164,7 +164,7 @@ class Machine{
   ask(type,data={}){return new Promise((resolve,reject)=>{const id=this.next++;this.waiting.set(id,{resolve,reject});this.send(type,{...data,id});});}
   boot(){
     this.began=performance.now();const firmware=validatedFirmware.bytes.slice().buffer;
-    this.send('boot',{firmware,sd:sdFiles,settings:settingsFiles,audio:audio.on,version:VERSION},[firmware]);
+    this.send('boot',{firmware,sd:sdFiles,settings:settingsFiles,audio:audio.on,internet:el('internet').checked,version:VERSION},[firmware]);
     audio.onchange=on=>this.send('audio',{on});
   }
   receive(m){
@@ -172,6 +172,8 @@ class Machine{
       case 'frame':draw(m.pixels);if(!this.shown){this.shown=true;el('lcd').dataset.ready='true';this.disconnect=connectInput((device,events)=>this.send('input',{device,events}));}break;
       case 'log':for(const l of m.lines)log('Q2',l);break;
       case 'audio':audio.play(m.pcm);break;
+      case 'need-file':this.needFile(m);break;
+      case 'drop-file':if(this.file===m.id)this.fileDone();break;
       case 'started':status('Starting the firmware…');break;
       case 'event':this.event(m);break;
       case 'stats':this.stats(m);break;
@@ -179,6 +181,13 @@ class Machine{
       case 'error':log('ERROR',m.stack||m.message);if(m.id){this.waiting.get(m.id)?.reject(Error(m.message));this.waiting.delete(m.id);}else this.failed(m.message);break;
     }
   }
+  // The Q2 downloads a GitHub release file, which this page may not read: the person fetches it for the Q2.
+  needFile({id,url,name}){
+    this.file=id;el('net-file-name').textContent=name;el('net-file-link').href=url;el('net-file-input').value='';el('net-file').hidden=false;
+    el('net-file-input').onchange=async e=>{const f=e.target.files[0];if(!f||this.file!==id)return;const bytes=await f.arrayBuffer();if(this.file!==id)return;this.fileDone();this.send('file',{id,bytes},[bytes]);};
+    el('net-file-cancel').onclick=()=>{this.fileDone();this.send('file',{id,bytes:null});};
+  }
+  fileDone(){this.file=null;el('net-file').hidden=true;}
   event({name,status:code}){
     if(name==='drawn'){
       const s=((performance.now()-this.began)/1000).toFixed(1);el('boot-time').textContent=s+' s';el('lcd').dataset.booted='true';status('Running. Ready in '+s+' s.');log('BOOT','first picture after '+s+' s');
@@ -193,8 +202,10 @@ class Machine{
     el('memory-meter').style.setProperty('--memory',Math.min(100,used/128*100)+'%');el('memory-meter').setAttribute('aria-valuenow',String(Math.min(128,used)));
   }
   failed(message){status('The emulator stopped: '+message);log('ERROR',message);el('lcd').dataset.message='Emulator stopped';el('lcd').dataset.ready='false';for(const w of this.waiting.values())w.reject(Error(message));this.waiting.clear();}
-  end(){this.disconnect?.();this.timers.forEach(clearInterval);audio.onchange=()=>{};this.worker.terminate();el('lcd').dataset.ready='false';delete el('lcd').dataset.booted;delete el('lcd').dataset.message;}
+  end(){this.fileDone();this.disconnect?.();this.timers.forEach(clearInterval);audio.onchange=()=>{};this.worker.terminate();el('lcd').dataset.ready='false';delete el('lcd').dataset.booted;delete el('lcd').dataset.message;}
 }
+const internet=el('internet');try{internet.checked=localStorage.getItem('q2-internet')!=='off';}catch{}
+internet.onchange=()=>{try{localStorage.setItem('q2-internet',internet.checked?'on':'off');}catch{}};
 async function boot(){
   if(running||storageBusy||selectionPending||!validatedFirmware)return;
   setRunning(true);await Promise.all([storageInit,fwInit]);

@@ -1,5 +1,6 @@
 /* Sockets: AF_UNIX, and AF_INET between the Q2's own programs. There is no network beyond them. */
 static struct sock *sock_new(u32 domain, u32 type) { struct sock *s = xalloc(sizeof *s); s->domain = domain; s->type = type; s->pid = cur ? cur->p->pid : 0; s->next = socks; socks = s; return s; }
+static void wifi_start(void);
 static struct sock *sock_find(u32 domain, const u8 *a, u32 n, s32 *err) {
     *err = -ECONNREFUSED;
     if (n < 2) { *err = -EINVAL; return NULL; }
@@ -7,6 +8,7 @@ static struct sock *sock_find(u32 domain, const u8 *a, u32 n, s32 *err) {
         if (n == 2 || !a[2]) { for (struct sock *s = socks; s; s = s->next) if (s->domain == 1 && s->alen == n && !s->conn && !mcmp(s->addr, a, n)) return s; return NULL; }
         char p[112]; u32 l = n - 2 > 108 ? 108 : n - 2; memcpy(p, a + 2, l); p[l] = 0;
         struct inode *i; int r = walk(cur->p->cwd, p, 1, &i, NULL, NULL);
+        if (r == -ENOENT && !scmp(p, "/var/run/wpa_supplicant/wlan0")) { wifi_start(); r = walk(root_ino, p, 1, &i, NULL, NULL); } /* the firmware removes it as it switches Wi-Fi off */
         if (r) { *err = r; return NULL; }
         return i->sock;
     }
@@ -97,13 +99,15 @@ static s32 sock_bind(struct sock *s, const u8 *a, u32 n) {
 }
 
 /* The pretend Wi-Fi (as emulator/wifi.py): wpa_supplicant's control socket, with one open network to
- * join. It says it is connected; nothing leads out of the browser. */
+ * join. It says it is connected; the only way
+ * out is a web request, by guest/libcurl.c and the page. */
 static struct { u8 used, disabled; char ssid[128], key[32]; } nets[16]; static s32 net_cur = -1;
 static struct { u8 a[112]; u32 n; } mons[16]; static struct sock *wpa;
-#define WSSID "Emulator Wi-Fi"
+#define WSSID "Browser Wi-Fi"
 #define WBSS "02:51:32:00:00:01"
 static void wifi_tell(const char *m) { s32 e; for (int k = 0; k < 16; k++) if (mons[k].n) { struct sock *t = sock_find(1, mons[k].a, mons[k].n, &e); if (t) sock_push(t, (const u8 *)m, slen(m), wpa->addr, wpa->alen, NULL, 0); else mons[k].n = 0; } }
-static int wifi_ours(s32 i) { return i >= 0 && nets[i].used && (!scmp(nets[i].ssid, "\"" WSSID "\"") || !scmp(nets[i].ssid, "456d756c61746f722057692d4669")) && (!nets[i].key[0] || !scmp(nets[i].key, "NONE")); }
+static int wifi_ours(s32 i) { return i >= 0 && nets[i].used && (!scmp(nets[i].ssid, "\"" WSSID "\"") || !scmp(nets[i].ssid, "42726f777365722057692d4669")) && (!nets[i].key[0] || !scmp(nets[i].key, "NONE")); }
+static void wifi_join(void) { for (int k = 0; online && net_cur < 0 && k < 16; k++) if (wifi_ours(k) && !nets[k].disabled) net_cur = k; }
 static int wifi_service(struct sock *from, const u8 *p, u32 n) {
     static char cmd[4100], buf[4096], ev[256];
     u32 len = n; if (n > 4096) n = 4096;
@@ -119,7 +123,7 @@ static int wifi_service(struct sock *from, const u8 *p, u32 n) {
         r = "OK\n";
     } else if (IS("STATUS") || IS("STATUS-VERBOSE")) {
         if (net_cur < 0) r = "wpa_state=INACTIVE\naddress=02:51:32:00:00:02\n";
-        else { fmt(buf, sizeof buf, "bssid=" WBSS "\nfreq=2437\nssid=" WSSID "\nid=%d\nmode=station\nkey_mgmt=NONE\nwpa_state=COMPLETED\naddress=02:51:32:00:00:02\n", net_cur); r = buf; }
+        else { fmt(buf, sizeof buf, "bssid=" WBSS "\nfreq=2437\nssid=" WSSID "\nid=%d\nmode=station\nkey_mgmt=NONE\nwpa_state=COMPLETED\n%saddress=02:51:32:00:00:02\n", net_cur, online ? "ip_address=10.0.2.15\n" : ""); r = buf; }
     } else if (IS("SCAN")) { r = "OK\n"; note = "<3>CTRL-EVENT-SCAN-RESULTS "; }
     else if (IS("SCAN_RESULTS")) r = "bssid / frequency / signal level / flags / ssid\n" WBSS "\t2437\t-42\t[ESS]\t" WSSID "\n";
     else if (IS("BSS") && (!scmp(arg, "0") || !scmp(arg, "FIRST") || !scmp(arg, WBSS))) r = "bssid=" WBSS "\nfreq=2437\nlevel=-42\nflags=[ESS]\nssid=" WSSID "\n";

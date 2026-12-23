@@ -7,5 +7,5 @@ clang --target=wasm32 -O3 -std=gnu11 -ffreestanding -fno-builtin -nostdlib -fno-
   -mbulk-memory -mnontrapping-fptoint -msign-ext -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare -Wno-parentheses \
   -Wl,--no-entry -Wl,--export-table -Wl,--growable-table -Wl,-z,stack-size=1048576 -Wl,--stack-first -Wl,--export=__stack_pointer -Wl,--strip-debug \
   $src -o "$out"
-[[ -n "${Q2_SRC:-}" || -n "${1:-}" ]] || test/stamp.sh
+[[ -n "${Q2_SRC:-}" || -n "${1:-}" ]] || { guest/build.sh; test/stamp.sh; }
 ls -l "$out"

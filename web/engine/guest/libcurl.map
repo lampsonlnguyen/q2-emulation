@@ -1,0 +1,1 @@
+CURL_OPENSSL_4 { global: curl_*; local: *; };

@@ -253,6 +253,7 @@ static s32 at_dir(s32 fd, const char *path, struct inode **d) {
 }
 static s32 dev_open(struct file *f, struct inode *i) {
     f->kind = F_DEV;
+    if (i->kind == D_NET) { static u32 id = 1; f->kind = F_NET; f->net = xalloc(sizeof *f->net); f->net->id = id++; f->net->next = nets_open; nets_open = f->net; }
     if (i->kind == D_EVENT) { f->ev = xalloc(sizeof *f->ev); f->link = special; special = f; }
     return 0;
 }
@@ -448,8 +449,9 @@ static s32 do_ioctl(s32 fd, u32 req, u32 arg) {
         u8 a[16]; memset(a, 0, 16); a[0] = 2; if (lo) { a[4] = 127; a[7] = 1; } else { a[4] = 10; a[6] = 2; a[7] = 15; }
         switch (req) {
         case 0x8913: *(u16 *)a = lo ? 0x49 : net_cur >= 0 ? 0x1043 : 0x1003; a[4] = a[7] = 0; return out(arg + 16, a, 16);
-        case 0x8915: if (w) return -EADDRNOTAVAIL; return out(arg + 16, a, 16);
+        case 0x8915: if (w && (!online || net_cur < 0)) return -EADDRNOTAVAIL; return out(arg + 16, a, 16);
         case 0x8927: { static const u8 mac[16] = { 1, 0, 2, 0x51, 0x32, 0, 0, 2 }; return out(arg + 16, mac, 16); }
+        case 0x8b0f: { static const u8 good[32] = { 0, 0, 70, 206, 160, 7 }; return !w ? -EOPNOTSUPP : net_cur < 0 ? -EOPNOTSUPP : out(get32(arg + 16), good, 32); } /* how strong the Wi-Fi is: -50 dBm */
         case 0x8933: return put32(arg + 16, lo ? 1 : 2);
         case 0x8914: case 0x8916: case 0x891c: return 0;
         }
@@ -1023,7 +1025,7 @@ static u32 elf_symbol(const u8 *d, u32 n, const char *want) {
 EXPORT(q2_setup) s32 q2_setup(void) {
     fbmem = xalloc(960000); mkdirs("/dev/input"); mkdirs("/dev/shm"); mkdirs("/tmp"); mkdirs("/proc"); mkdirs("/mnt/data"); mkdirs("/mnt/mmc");
     device("/dev/null", D_NULL, 3); device("/dev/zero", D_ZERO, 5); device("/dev/full", D_ZERO, 7); device("/dev/random", D_RANDOM, 8); device("/dev/urandom", D_RANDOM, 9); device("/dev/tty", D_TTY, 0); device("/dev/console", D_LOG, 1);
-    device("/dev/fb0", D_FB, 0); device("/dev/mcu", D_MCU, 0); device("/dev/shanling_dac", D_DAC, 0); device("/dev/q2audio", D_AUDIO, 0);
+    device("/dev/fb0", D_FB, 0); device("/dev/mcu", D_MCU, 0); device("/dev/shanling_dac", D_DAC, 0); device("/dev/q2audio", D_AUDIO, 0); device("/dev/q2net", D_NET, 0);
     char b[24]; for (u32 k = 1; k <= 4; k++) { fmt(b, 24, "/dev/input/event%u", k); device(b, D_EVENT, k); }
     struct inode *i; s32 r = walk(root_ino, "/proc", 1, &i, NULL, NULL); if (r) return r; i->proc = P_ROOT; i->dev = 5;
     r = walk(root_ino, "/release/bin/demo", 1, &i, NULL, NULL); if (r) return r;
@@ -1066,7 +1068,16 @@ EXPORT(q2_frame) u32 *q2_frame(void) {
     return shown;
 }
 EXPORT(q2_changes) u32 q2_changes(u32 dev) { return changes[dev & 7]; }
-EXPORT(q2_wifi) void q2_wifi(void) { wifi_start(); }
+/* on: the page passes web requests on, and the pretend Wi-Fi is one the player knows */
+EXPORT(q2_wifi) void q2_wifi(u32 on) { online = on; if (on) { memset(&nets[0], 0, sizeof nets[0]); nets[0].used = 1; memcpy(nets[0].ssid, "\"" WSSID "\"", sizeof WSSID + 2); memcpy(nets[0].key, "NONE", 5); } wifi_start(); }
+/* part of an answer; last: 1: that was all of it, 2: it broke off. Returns 0 when nobody waits for it. */
+EXPORT(q2_net) u32 q2_net(u32 id, const u8 *d, u32 n, u32 last) {
+    struct net *q = nets_open; while (q && q->id != id) q = q->next;
+    if (!q) return 0;
+    if (q->n + n > q->cap) { if (q->r) { memmove(q->b, q->b + q->r, q->n - q->r); q->n -= q->r; q->r = 0; } if (q->n + n > q->cap) { u32 c = (q->n + n) * 3 / 2 + 4096; u8 *b = xrealloc(q->b, c); if (!b) { q->done = 1; io_event(); return 0; } q->b = b; q->cap = c; } }
+    memcpy(q->b + q->n, d, n); q->n += n; if (last) q->done = last;
+    io_event(); return 1;
+}
 EXPORT(q2_audio) void q2_audio(u32 on) { audio_on = on; }
 EXPORT(q2_trace) void q2_trace(u32 v) { trace = v; }
 extern u32 jit_max, jit_dump;

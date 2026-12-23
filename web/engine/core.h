@@ -30,6 +30,7 @@ IMPORT(js_wall) double js_wall(void);     /* ms since 1970 */
 IMPORT(js_jit) s32 js_jit(const u8 *code, u32 n, u32 funcs); /* first table slot, or -1 */
 IMPORT(js_random) void js_random(void *p, u32 n);
 IMPORT(js_audio) void js_audio(const void *p, u32 n);
+IMPORT(js_net) void js_net(u32 id, const void *req, u32 n); /* n 0: nobody waits for it any more */
 IMPORT(js_event) void js_event(u32 kind, u32 a, u32 b);
 
 /* util.c */

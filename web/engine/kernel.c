@@ -9,7 +9,9 @@ enum { O_ACC = 3, O_APPEND = 8, O_NONBLOCK = 0x80, O_CREAT = 0x100, O_TRUNC = 0x
 enum { BLOCK = -9999, NORET = -9998 };
 enum { POLLIN = 1, POLLPRI = 2, POLLOUT = 4, POLLERR = 8, POLLHUP = 16, POLLNVAL = 32, POLLRDHUP = 0x2000 };
 
-enum fkind { F_REG, F_DIR, F_PIPE, F_SOCK, F_DEV, F_EVENTFD, F_TIMERFD, F_EPOLL, F_DUMMY };
+enum fkind { F_REG, F_DIR, F_PIPE, F_SOCK, F_DEV, F_EVENTFD, F_TIMERFD, F_EPOLL, F_NET, F_DUMMY };
+/* a web request (guest/libcurl.c): what the page has answered and nobody has read yet */
+struct net { u32 id, asked, done, r, n, cap; u8 *b; struct net *next; };
 struct pipe { u8 *buf; u32 cap, r, n, readers, writers, ref; };
 struct evq { u32 r, w; u8 b[512][16]; };
 struct epitem { struct epitem *next; struct file *f; u32 fd, events, last; u64 data; };
@@ -19,6 +21,7 @@ struct file {
     u64 count; u32 sem;                    /* eventfd */
     double next; double every; u32 clock;  /* timerfd */
     struct epitem *items;
+    struct net *net;
     u8 *dir; u32 dirn;                     /* a folder's entries, as they were when it was first read */
     struct file *link;                     /* every open timerfd and input device */
 };
@@ -46,7 +49,7 @@ struct thread {
     u32 altsp, altn, altfl; double cpu_ms; u32 sysno;
 };
 static struct proc *procs; static struct thread *threads, *cur; static u32 next_pid = 2, io_flag, trace;
-static struct file *special; static struct sock *socks; static double now; static u64 nsys;
+static struct net *nets_open; static u32 online; static void wifi_join(void); static struct file *special; static struct sock *socks; static double now; static u64 nsys;
 static void sig_proc(struct proc *p, u32 sig); static void sig_thread(struct thread *t, u32 sig);
 static void proc_exit(struct proc *p, u32 status); static int materialize(struct thread *t);
 static void file_close(struct file *f);
@@ -259,6 +262,7 @@ static void file_close(struct file *f) {
         io_event();
     }
     if (f->kind == F_SOCK) { sock_free(f->sock); io_event(); }
+    if (f->kind == F_NET) { struct net *n = f->net; for (struct net **p = &nets_open; *p; p = &(*p)->next) if (*p == n) { *p = n->next; break; } if (n->asked && !n->done) js_net(n->id, NULL, 0); xfree(n->b); xfree(n); }
     if (f->kind == F_EPOLL) while (f->items) { struct epitem *e = f->items; f->items = e->next; xfree(e); }
     for (struct thread *t = threads; t; t = t->next) for (u32 k = 0; t->tid == t->p->pid && !t->p->zombie && t->p->files && k < NFD; k++) {
         struct file *g = t->p->files->f[k]; if (!g || g->kind != F_EPOLL) continue;
@@ -314,6 +318,13 @@ static s32 f_read(struct file *f, u8 *d, u32 n, u64 *pos) {
         if (!f->count) return f->flags & O_NONBLOCK ? -EAGAIN : wait_io(0);
         u64 v = f->sem ? 1 : f->count; f->count -= v; memcpy(d, &v, 8); io_event(); return 8;
     }
+    case F_NET: {
+        struct net *q = f->net; u32 have = q->n - q->r;
+        if (!have) return q->done == 2 ? -EIO : q->done || !q->asked ? 0 : f->flags & O_NONBLOCK ? -EAGAIN : wait_io(0);
+        if (n > have) n = have;
+        memcpy(d, q->b + q->r, n); q->r += n; if (q->r == q->n) q->r = q->n = 0;
+        return n;
+    }
     case F_TIMERFD: {
         if (!f->count) return f->flags & O_NONBLOCK ? -EAGAIN : wait_io(0);
         memcpy(d, &f->count, 8); f->count = 0; return 8;
@@ -352,6 +363,8 @@ static s32 f_write(struct file *f, const u8 *d, u32 n, u64 *pos) {
         if (f->pipe->cap - f->pipe->n < (n < 4096 ? n : 1)) return f->flags & O_NONBLOCK ? -EAGAIN : wait_io(0);
         n = pipe_write(f->pipe, d, n); io_event(); return n;
     case F_SOCK: return sock_send(f->sock, d, n, f->flags & O_NONBLOCK ? 0x40 : 0, NULL, 0, NULL, 0);
+    case F_NET: if (n == 5 && !mcmp(d, "join\n", 5)) { wifi_join(); return n; } /* wpa_supplicant has started (core.js) */
+        if (f->net->asked) return -EBUSY; f->net->asked = 1; js_net(f->net->id, d, n); return n;
     case F_EVENTFD: { u64 v; if (n < 8) return -EINVAL; memcpy(&v, d, 8); f->count += v; io_event(); return 8; }
     case F_DEV:
         switch (f->ino->kind) {
@@ -397,6 +410,7 @@ static u32 f_poll(struct file *f) {
         if (f->ino->kind == D_AUDIO) return audio_end - now > 180 ? 0 : POLLOUT;
         return POLLIN | POLLOUT;
     case F_EPOLL: for (struct epitem *e = f->items; e; e = e->next) if (f_poll(e->f) & (e->events | POLLERR | POLLHUP)) return POLLIN; return 0;
+    case F_NET: return (f->net->n > f->net->r ? POLLIN : f->net->done == 2 ? POLLERR : f->net->done ? POLLIN : 0) | POLLOUT;
     case F_DUMMY: return 0;
     default: return POLLIN | POLLOUT;
     }

@@ -32,6 +32,7 @@ waiting inside.
     web/engine/build.sh                          # clang and wasm-ld, nothing else
     node web/engine/test/cpu.mjs 0 200           # random programs against QEMU
     node web/engine/test/firmware.mjs update.tar # boot, wheel, saved settings
+    node web/engine/test/net.mjs update.tar      # the Q2's internet, against a pretend one
 
 `web/runtime/q2core.wasm` is kept in git, so the site needs no build step. CI rebuilds and tests it, and fails
 when it is older than its sources. Raise `VERSION` in `runtime/boot.js`, with the `?v=` numbers beside it,
@@ -40,6 +41,24 @@ when runtime files change.
 ## Known limits
 
 - A song opens in the stock player but does not advance, as in the desktop emulator.
-- No network leads out of the browser, so the App Store and streaming cannot connect.
+- The Q2's Wi-Fi is this browser's internet, for web requests only (below). Programs that open connections
+  of their own (Tidal, the YouTube and Plex apps, AirPlay) cannot connect, and neither can a request to a site
+  that does not let web pages read it.
 - Bluetooth finds nothing. Reads and writes outside a program's memory are not always caught.
 - Two processes that map the same file shared and writable do not see each other's writes (no case is known).
+
+## Internet
+
+A page cannot open a network connection, only ask for a web address with `fetch()`. The firmware and most card
+apps make their web requests with the Q2's libcurl, so at boot `core.js` puts another library in its place:
+`guest/libcurl.c`, built by `guest/build.sh` to `../runtime/libcurl-q2.so`. It writes each request to
+`/dev/q2net`, the core hands it to the page's worker, and `../runtime/net.js` makes it. The browser does the
+names, TLS and redirects.
+
+- The browser lets the page read an answer only if the site allows it (CORS). GitHub's API and raw files do;
+  its release files do not, so for those the page asks the person to download the file and choose it.
+- `github.com/X/releases/latest`, which the firmware asks for versions, is answered from GitHub's API. That
+  allows 60 requests an hour, so its answers are kept for an hour.
+- Only `https` addresses on the public internet: `http` becomes `https`, and local addresses are refused.
+- The browser sends no cookies, and its own `User-Agent`.
+- The Wi-Fi is switched on and joined at each boot. "Wi-Fi: use this browser's internet" on the page turns all of this off.

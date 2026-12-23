@@ -9,10 +9,12 @@ const STANDINS = {
   '/usr/bin/rtk_hciattach': 'touch /tmp/rtk_init_success; while :; do sleep 3600; done',
   '/usr/bin/hciconfig': 'exit 0',
   '/usr/bin/storage_config.sh': 'exit 1',
-  '/usr/sbin/wpa_supplicant': '( while :; do sleep 3600; done ) >/dev/null 2>&1 &\nexit 0',
+  '/usr/sbin/wpa_supplicant': 'echo join > /dev/q2net 2>/dev/null\n( while :; do sleep 3600; done ) >/dev/null 2>&1 &\nexit 0',
   '/sbin/udhcpc': 'exit 1',
 };
 const SYSFS = {
+  '/proc/net/wireless': 'Inter-| sta-|   Quality        |   Discarded packets               | Missed | WE\n face | tus | link level noise |  nwid  crypt   frag  retry   misc | beacon | 22\n wlan0: 0000   70.  -50.  -96.        0      0      0      0      0        0',
+  '/proc/net/dev': 'Inter-|   Receive                                                |  Transmit\n face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed\n    lo:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0\n wlan0:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0',
   '/sys/devices/i2c-0/0-0062/cw2015_capacity': '100',
   '/sys/devices/i2c-0/0-0062/cw2015_voltage': '4200',
   '/sys/class/power_supply/battery/status': 'Full',
@@ -45,6 +47,7 @@ export class Q2Core {
       js_wall: () => Date.now(),
       js_random: (p, n) => { for (let i = 0; i < n; i += 65536) crypto.getRandomValues(q.view(p + i, Math.min(65536, n - i))); },
       js_audio: (p, n) => on.audio(q.view(p, n).slice()),
+      js_net: (id, p, n) => on.net?.(id, n ? q.view(p, n).slice() : null),
       js_event: (k, a, b) => on.event(k, a, b),
       js_slots: n => q.table.grow(n),
       js_jit: (p, n) => {
@@ -82,7 +85,8 @@ export class Q2Core {
     return this.list(path).filter(f => !f.folder).map(f => { const bytes = this.read(path + '/' + f.name); return {name: f.name, bytes, mtime: this.x.q2_mtime() * 1000}; });
   }
   // files: [{name, bytes, mtime?}] for the card and for the player's own settings
-  boot(squashfs, sd, settings, {audio = false} = {}) {
+  // libcurl: the stand-in library, when the page passes web requests on (net.js)
+  boot(squashfs, sd, settings, {audio = false, libcurl = null} = {}) {
     const img = this.bytes(squashfs);
     let r = this.x.q2_mount(img, squashfs.length); if (r) throw Error('The firmware image could not be read (' + r + ')');
     r = this.x.q2_setup(); if (r) throw Error('This image has no /release/bin/demo (' + r + ')');
@@ -97,13 +101,26 @@ export class Q2Core {
       const path = root + f.name, at = path.lastIndexOf('/'); this.mkdir(path.slice(0, at));
       this.put(path, f.bytes, 0o755, Math.floor((f.mtime || 0) / 1000));
     }
-    this.x.q2_wifi(); this.x.q2_audio(audio ? 1 : 0);
+    if (libcurl) this.goOnline(libcurl);
+    this.x.q2_wifi(libcurl ? 1 : 0); this.x.q2_audio(audio ? 1 : 0);
     this.put('/q2-start.sh', START, 0o755);
     const env = ['PATH=/sbin:/usr/sbin:/bin:/usr/bin', 'HOME=/root', 'SHELL=/bin/sh', 'USER=root', 'TERM=linux'];
     const a = this.bytes(enc.encode('/bin/sh\0/q2-start.sh\0')), e = this.bytes(enc.encode(env.join('\0') + '\0'));
     r = this.with_(['/bin/sh'], p => this.x.q2_spawn(p, a, 2, e, env.length)); this.x.q2_free(a); this.x.q2_free(e);
     if (r < 0) throw Error('The firmware could not be started (' + r + ')');
   }
+  goOnline(libcurl) { // Wi-Fi on and joined, and the firmware's web requests to /dev/q2net
+    this.put('/usr/lib/libcurl-q2.so', libcurl, 0o755);
+    for (const name of ['libcurl.so.4', 'libcurl.so']) { this.with_(['/usr/lib/' + name, '/usr/lib/' + name + '.q2emu-orig'], (a, b) => this.x.q2_rename(a, b)); this.put('/usr/lib/' + name, libcurl, 0o755); }
+    this.put('/sbin/udhcpc', '#!/bin/sh\necho "nameserver 10.0.2.3 # wlan0" > /tmp/resolv.conf\nwhile :; do sleep 3600; done\n', 0o755);
+    const text = path => { const b = this.read(path); return b ? dec.decode(b) : ''; };
+    const conf = text('/mnt/data/wpa_supplicant.conf');
+    if (!conf.includes('"Browser Wi-Fi"')) this.put('/mnt/data/wpa_supplicant.conf', (conf || 'ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\n') + '\nnetwork={\n\tssid="Browser Wi-Fi"\n\tkey_mgmt=NONE\n}\n');
+    const ini = text('/mnt/data/config.ini');
+    if (/^WIFI=/m.test(ini)) this.put('/mnt/data/config.ini', ini.replace(/^WIFI=.*$/m, 'WIFI=1'));
+    else if (!ini) this.put('/mnt/data/config.ini', '[SYSSET]\nWIFI=1\n');
+  }
+  answer(id, bytes, last) { /* last: 1 or true, all of it; 2, it broke off */ const p = this.bytes(bytes), r = this.x.q2_net(id, p, bytes.length, Number(last)); this.x.q2_free(p); return !!r; }
   run(ms) { try { return this.x.q2_run(ms); } catch (e) { if (!(e instanceof WebAssembly.RuntimeError || e instanceof RangeError)) throw e; this.on.log('core: ' + e.message); if (this.x.__stack_pointer) this.x.__stack_pointer.value = this.stack; this.x.q2_fault(); return 0; } }
   input(device, events) { // events: [[type, code, value]]
     const all = [...events, [0, 0, 0]], w = new Uint32Array(all.length * 2);
