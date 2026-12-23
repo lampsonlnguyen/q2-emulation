@@ -9,12 +9,10 @@ export async function firmwareBytes(file) {
   if(file.size>LIMIT)throw Error('Firmware exceeds 256 MiB');
   const bytes=new Uint8Array(await file.arrayBuffer());
   if(bytes[0]!==80||bytes[1]!==75)return bytes;
-  const zip=await import('./vendor/fflate.mjs');
-  const entries=zip.unzipSync(bytes,{filter: entry=>/(^|\/)(update\.tar|rootfs\.squashfs)$/.test(entry.name)&&entry.originalSize<=LIMIT});
-  const names=Object.keys(entries);
-  const selected=names.find(n=>/(^|\/)update\.tar$/.test(n))||names.find(n=>/(^|\/)rootfs\.squashfs$/.test(n));
-  if(!selected)throw Error('ZIP contains no supported firmware image within size limit');
-  return entries[selected];
+  const {unzip}=await import('./zip.js');
+  const image=await unzip(bytes,list=>list.find(e=>/(^|\/)update\.tar$/.test(e.name))||list.find(e=>/(^|\/)rootfs\.squashfs$/.test(e.name)),LIMIT);
+  if(!image)throw Error('ZIP contains no supported firmware image within size limit');
+  return image;
 }
 function database() {
   return new Promise((resolve,reject)=>{
@@ -42,37 +40,10 @@ export async function importFiles(existing,selected) {
     const name=safePath(file.webkitRelativePath||file.name);
     total+=file.size-(map.get(name)?.bytes.byteLength||0);
     if(total>LIMIT)throw Error('Virtual SD exceeds 256 MiB');
-    map.set(name,{name,bytes:new Uint8Array(await file.arrayBuffer())});
+    map.set(name,{name,bytes:new Uint8Array(await file.arrayBuffer()),mtime:file.lastModified});
   }
   return [...map.values()];
 }
-export function populate(fs,root,files) {
-  fs.mkdirTree(root);
-  for(const file of files){
-    const name=safePath(file.name);
-    const target=root+'/'+name;
-    fs.mkdirTree(target.slice(0,target.lastIndexOf('/')));
-    fs.writeFile(target,file.bytes);
-  }
-}
-export function snapshot(fs,root) {
-  const files=[];let total=0;
-  function walk(dir,prefix,depth){
-    if(depth>32)throw Error('SD directory nesting limit exceeded');
-    for(const name of fs.readdir(dir)){
-      if(name==='.'||name==='..')continue;
-      const rel=safePath(prefix+name),path=dir+'/'+name,stat=fs.lstat(path);
-      if(fs.isDir(stat.mode))walk(path,rel+'/',depth+1);
-      else if(fs.isFile(stat.mode)){
-        total+=stat.size;
-        if(total>LIMIT||files.length>=10000)throw Error('SD snapshot limit exceeded');
-        files.push({name:rel,bytes:fs.readFile(path)});
-      }
-    }
-  }
-  walk(root,'',0);return files;
-}
-
 export const loadSettings=async()=> (await transaction('readonly',s=>s.get('settings'))) || [];
 export const saveSettings=files=>transaction('readwrite',s=>s.put(files,'settings'));
 

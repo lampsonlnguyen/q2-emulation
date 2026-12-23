@@ -1,7 +1,7 @@
 name: Web component checks
 on:
   push:
-    branches: ['web/m4-hardware-bridge', main]
+    branches: [main]
     paths: ['web/runtime/**', 'wasm/**', '.github/workflows/test-web-components.yml']
   pull_request:
     paths: ['web/runtime/**', 'wasm/**', '.github/workflows/test-web-components.yml']
@@ -23,18 +23,3 @@ jobs:
         run: |
           node wasm/hardware-test.mjs
           node wasm/storage-test.mjs
-      - name: Guest shell syntax
-        run: |
-          sh -n wasm/guest/init
-          sh -n wasm/guest/launch-firmware
-          bash -n wasm/build-mips.sh
-          bash -n wasm/assemble-runtime.sh
-      - name: Guest helper compilation
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y gcc-mipsel-linux-gnu libc6-dev-mipsel-cross
-          mkdir -p build/helpers
-          for name in firmware-patch hardware-bridge audio-relay; do
-            mipsel-linux-gnu-gcc -Wall -Wextra -Werror -O2 -static "wasm/guest/$name.c" -o "build/helpers/$name"
-            file "build/helpers/$name"
-          done

@@ -1,162 +1,99 @@
-import {WIDTH, HEIGHT, FRAME_BYTES, frameRGBA, encodeEvents, keyEvents, touchEvents, wheelReports} from './hardware.js';
+import {WIDTH, HEIGHT, KEYS, keyEvents, touchEvents} from './hardware.js?v=5';
 const el = id => document.getElementById(id);
 const lines = [];
-let processDiagnostics='';
 export function log(stage, detail) {
-  const line = new Date().toISOString() + ' [' + stage + '] ' + String(detail);
-  lines.push(line);
-  if (lines.length > 10000) lines.shift();
-  console.info(line);
-  if(el('diagnostics')) el('diagnostics').textContent = lines.slice(-80).join('\n');
+  lines.push(new Date().toISOString() + ' [' + stage + '] ' + String(detail));
+  if (lines.length > 10000) lines.splice(0, 1000);
+  show();
 }
+let shown = 0;
+function show() { if (shown || !el('diagnostics').closest('details').open) return; shown = setTimeout(() => { shown = 0; el('diagnostics').textContent = lines.slice(-200).join('\n'); }, 250); }
+el('diagnostics').closest('details').addEventListener('toggle', show);
 window.addEventListener('error', e => log('JS_ERROR', e.message));
 window.addEventListener('unhandledrejection', e => log('PROMISE', e.reason));
-el('download-log').onclick = () => {
-  const blob = new Blob([lines.join('\n'), '\n--- SERIAL ---\n', window.q2Serial || '', '\n--- GUEST PROCESSES ---\n', processDiagnostics], {type:'text/plain'});
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href=url; a.download='q2-session.log'; a.click();
-  setTimeout(()=>URL.revokeObjectURL(url),1000);
-};
-export function connectHardware(fs,instance) {
-  const canvas = el('screen'), ctx = canvas.getContext('2d');
-  canvas.width=WIDTH; canvas.height=HEIGHT;
-  const queue=[];
-  let lastFrameCount=0;
-  let pixels=null, transferBytes=0;
-  // Experimental delta transport is opt-in until sustained browser testing passes.
-  const partialFrames=new URLSearchParams(location.search).get('partial')==='1';
-  if(partialFrames)fs.writeFile('/q2bridge/partial-frames','1');
-  let wheel=100, previous=null, frameStamp=null, frames=0, sent=0, errors=0, lastStats=Date.now(), active=false, wheelBusy=false;
-  const exists = name => fs.analyzePath(name).exists;
-  let lastInputWarning=0;
-  function emit(device, events) {
-    if (!active || !el('lcd').matches('[data-ready=true]')) return;
-    if (queue.length >= 256) {if(Date.now()-lastInputWarning>2000){log('INPUT_DROP','Bridge input queue full');lastInputWarning=Date.now();}return;}
-    const body=encodeEvents(events);
-    const packet=new Uint8Array(body.length+3);
-    packet.set([device,body.length&255,body.length>>8]);packet.set(body,3);
-    queue.push(packet);
+export function download(blob, name) { const url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
+el('download-log').onclick = () => download(new Blob([lines.join('\n')], {type: 'text/plain'}), 'q2-session.log');
+
+const canvas = el('screen'), ctx = canvas.getContext('2d', {alpha: false});
+canvas.width = WIDTH; canvas.height = HEIGHT;
+export function draw(buffer) { ctx.putImageData(new ImageData(new Uint8ClampedArray(buffer), WIDTH, HEIGHT), 0, 0); }
+el('screenshot').onclick = () => canvas.toBlob(blob => blob && download(blob, 'q2-screen.png'));
+
+// The Q2's own timing (docs/DEVELOPMENT.md): its wheel reports every 12 ms, 200 units a circle, 28 units a step.
+const REPORT = 12, STEP = 28;
+export function connectInput(emit) {
+  let active = true, position = 100, travel = 0, touching = false, still = 0, finger = 0;
+  function report() { // one report of a finger on the wheel; it is lifted once it has rested a moment
+    if (travel) {
+      if (!touching) { touching = true; emit(3, [[3, 0, position], [3, 24, 1]]); travel += Math.sign(travel) * STEP / 2; }
+      const step = Math.sign(travel) * Math.min(Math.abs(travel), Math.abs(travel) > 5 * STEP ? 12 : 6);
+      travel -= step; position = ((position - step - 1) % 200 + 200) % 200 + 1; still = 0;
+      emit(3, [[3, 0, position]]); return;
+    }
+    if (++still < 8) { emit(3, [[3, 0, position]]); return; }
+    emit(3, [[3, 24, 0]]); touching = false; clearInterval(finger); finger = 0;
   }
-  function tick() {
-    try {
-      if(exists('/q2bridge/frame')) {
-        const st=fs.stat('/q2bridge/frame');const stamp=st.ino+':'+st.mtime.getTime()+':'+st.size;
-        if(stamp!==frameStamp) {
-          const packet=fs.readFile('/q2bridge/frame');
-          let raw=packet;
-          if(packet[0]!==81||packet[1]!==50||packet[2]!==70)throw Error('Invalid frame magic');
-          if(packet[3]===50){
-            if(!pixels||packet.length<9)throw Error('Partial frame without baseline');
-            const start=packet[5]|packet[6]<<8, count=packet[7]|packet[8]<<8;
-            if(!count||start+count>375||packet.length!==9+count*1280)throw Error('Invalid partial frame bounds');
-            pixels[4]=packet[4];pixels.set(packet.subarray(9),5+start*1280);raw=pixels;
-          }else if(packet[3]===49&&packet.length===FRAME_BYTES+5){pixels=packet.slice();raw=pixels;}
-          else throw Error('Invalid frame packet');
-          transferBytes+=packet.length;
-          frameStamp=stamp;
-          // Acknowledge only after copying; the guest never overwrites an unconsumed partial frame.
-          if(partialFrames)fs.unlink('/q2bridge/frame');
-          if(!previous||raw.some((v,i)=>v!==previous[i])) {
-          ctx.putImageData(new ImageData(frameRGBA(raw.subarray(5),!!raw[4]),WIDTH,HEIGHT),0,0);
-          previous=raw.slice(); frames++;
-          if(!active){active=true;el('lcd').dataset.ready='true';log('FRAME','First bridge frame received (may be blank)');}
-          }
-        }
-      }
-      if(queue.length && !exists('/q2bridge/input')) {
-        // Send a bounded batch to amortize the 9p handshake; preserve report order.
-        const batch=queue.slice(0,32);
-        const bytes=new Uint8Array(batch.reduce((n,p)=>n+p.length,0));
-        let offset=0;for(const packet of batch){bytes.set(packet,offset);offset+=packet.length;}
-        fs.writeFile('/q2bridge/input.tmp',bytes);
-        fs.rename('/q2bridge/input.tmp','/q2bridge/input');
-        queue.splice(0,batch.length);sent+=batch.length;
-      }
-      if(Date.now()-lastStats>=5000){
-        const elapsed=(Date.now()-lastStats)/1000;
-        el('fps').textContent=((frames-lastFrameCount)/elapsed).toFixed(1);
-        el('input-queue').textContent=queue.length;el('bridge-errors').textContent=errors;
-        if(instance?.HEAPU8)el('wasm-ram').textContent=Math.round(instance.HEAPU8.buffer.byteLength/1048576)+' MiB';
-        if(exists('/q2bridge/meminfo')){
-          const mem=fs.readFile('/q2bridge/meminfo',{encoding:'utf8'});
-          const total=Number(mem.match(/MemTotal:\s+(\d+)/)?.[1]), available=Number(mem.match(/MemAvailable:\s+(\d+)/)?.[1]);
-          if(Number.isFinite(total)&&Number.isFinite(available)&&total>0){const used=Math.max(0,Math.round((total-available)/1024));el('guest-ram').textContent=used+' / '+Math.round(total/1024)+' MiB';el('memory-summary').textContent=used+' MiB / 128 MiB';el('memory-meter').style.setProperty('--memory',Math.min(100,used/128*100)+'%');el('memory-meter').setAttribute('aria-valuenow',String(Math.min(128,used)));}
-        }
-        if(exists('/q2bridge/processes')){
-          processDiagnostics=fs.readFile('/q2bridge/processes',{encoding:'utf8'});
-        }
-        log('STATS','frames='+frames+' fps='+el('fps').textContent+' input='+sent+' queued='+queue.length+' errors='+errors+' frameBytes='+transferBytes+' guest='+el('guest-ram').textContent+' wasm='+el('wasm-ram').textContent);
-        lastFrameCount=frames;lastStats=Date.now();
-      }
-    } catch(e) {if(++errors<=5)log('BRIDGE_ERROR',e.message);}
+  function turn(steps) { // clockwise is positive
+    if (!active) return;
+    if (travel && Math.sign(travel) !== Math.sign(steps)) travel = 0;
+    travel = Math.max(-20 * STEP, Math.min(20 * STEP, travel + steps * STEP));
+    if (!finger) { still = 0; report(); finger = setInterval(report, REPORT); }
   }
-  for(const button of document.querySelectorAll('[data-key]')) button.onclick=()=> {
-    const name=button.dataset.key;log('KEY',name);
-    emit(1,keyEvents(name,true));setTimeout(()=>emit(1,keyEvents(name,false)),125);
-  };
-  async function spin(delta) {
-    if(wheelBusy||!active)return;
-    wheelBusy=true;
-    try {
-      const result=wheelReports(delta,wheel);wheel=result.position;
-      log('WHEEL',delta);
-      for(const report of result.reports){emit(3,report);await new Promise(r=>setTimeout(r,35));}
-    } finally {wheelBusy=false;}
+  const held = new Map();
+  function press(key) { if (!active || held.has(key)) return; held.set(key, performance.now()); emit(1, keyEvents(key, true)); }
+  function release(key) { // no press is shorter than a real one
+    if (!held.has(key)) return;
+    const left = 90 - (performance.now() - held.get(key)); if (left > 0) { setTimeout(release, left, key); return; }
+    held.delete(key); emit(1, keyEvents(key, false));
   }
-  const ring=el('wheel');
-  const STEP=Math.PI/12;
-  let drag=null,pending=0,suppressClick=false,scrollSum=0,scrollAt=0;
-  const angle=e=>{const rect=ring.getBoundingClientRect();return Math.atan2(e.clientY-rect.top-rect.height/2,e.clientX-rect.left-rect.width/2);};
-  function enqueue(ticks){pending=Math.max(-12,Math.min(12,pending+ticks));}
-  function mark(a){ring.dataset.dragging='true';ring.style.setProperty('--contact-x',(50+40*Math.cos(a))+'%');ring.style.setProperty('--contact-y',(50+40*Math.sin(a))+'%');}
-  ring.addEventListener('pointerdown',e=>{
-    if(e.button!==0||!e.isPrimary||drag)return;
-    suppressClick=false;
-    if(e.target.closest('.center')||!active)return;
-    drag={id:e.pointerId,angle:angle(e),x:e.clientX,y:e.clientY,accum:0,moved:false};
-    (e.target.closest('button')||ring).setPointerCapture(e.pointerId);
+  const releaseAll = () => { for (const k of [...held.keys()]) release(k); };
+  const off = new AbortController(), on = (target, type, f, o = {}) => target.addEventListener(type, f, {signal: off.signal, ...o});
+  const ring = el('wheel');
+  for (const b of document.querySelectorAll('[data-key]')) {
+    on(b, 'pointerdown', e => { if (e.button === 0) press(b.dataset.key); });
+    for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) on(b, t, () => release(b.dataset.key));
+    on(b, 'click', e => { if (e.detail === 0) { press(b.dataset.key); release(b.dataset.key); } }); // from the keyboard
+  }
+  let drag = null;
+  const angle = e => { const r = ring.getBoundingClientRect(); return Math.atan2(e.clientY - r.top - r.height / 2, e.clientX - r.left - r.width / 2); };
+  function mark(a) { ring.dataset.dragging = 'true'; ring.style.setProperty('--contact-x', 50 + 40 * Math.cos(a) + '%'); ring.style.setProperty('--contact-y', 50 + 40 * Math.sin(a) + '%'); }
+  on(ring, 'pointerdown', e => {
+    if (e.button !== 0 || !e.isPrimary || drag || e.target.closest('.center')) return;
+    drag = {id: e.pointerId, angle: angle(e), x: e.clientX, y: e.clientY, turned: 0, moved: false, key: e.target.closest('button')?.dataset.key};
+    (e.target.closest('button') || ring).setPointerCapture(e.pointerId);
   });
-  ring.addEventListener('pointermove',e=>{
-    if(!drag||drag.id!==e.pointerId)return;
-    if(!drag.moved&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<4)return;
-    const a=angle(e),delta=Math.atan2(Math.sin(a-drag.angle),Math.cos(a-drag.angle));
-    drag.angle=a;drag.accum+=delta;drag.moved=true;mark(a);
-    const ticks=Math.trunc(drag.accum/STEP);
-    if(ticks){drag.accum-=ticks*STEP;enqueue(ticks);}
+  on(ring, 'pointermove', e => {
+    if (drag?.id !== e.pointerId) return;
+    if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return;
+    if (!drag.moved && drag.key) release(drag.key); // it was a turn, not a press
+    const a = angle(e); drag.turned += Math.atan2(Math.sin(a - drag.angle), Math.cos(a - drag.angle)); drag.angle = a; drag.moved = true; mark(a);
+    const steps = Math.trunc(drag.turned / (Math.PI / 12)); if (steps) { drag.turned -= steps * Math.PI / 12; turn(steps); }
   });
-  function finish(e){if(drag?.id!==e.pointerId)return;suppressClick=drag.moved;drag=null;delete ring.dataset.dragging;}
-  ring.addEventListener('pointerup',finish);ring.addEventListener('pointercancel',finish);ring.addEventListener('lostpointercapture',finish);
-  ring.addEventListener('click',e=>{if(suppressClick&&e.detail!==0){e.preventDefault();e.stopImmediatePropagation();}},true);
-  const gestureTimer=setInterval(()=>{if(pending&&!wheelBusy&&active){const d=Math.sign(pending);pending-=d;spin(d);}},35);
-  el('wheel-up').onclick=()=>enqueue(-1);el('wheel-down').onclick=()=>enqueue(1);
-  function scroll(e){
-    if(!active)return;
-    const delta=(Math.abs(e.deltaY)>=Math.abs(e.deltaX)?e.deltaY:e.deltaX)*(e.deltaMode===1?16:e.deltaMode===2?100:1);
-    if(!delta)return;
-    e.preventDefault();
-    const now=performance.now();if(now-scrollAt>170)scrollSum=0;scrollAt=now;scrollSum+=delta;
-    const ticks=Math.trunc(scrollSum/30);
-    if(ticks){scrollSum-=ticks*30;enqueue(ticks);}
+  for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) on(ring, t, e => { if (drag?.id === e.pointerId) { drag = null; delete ring.dataset.dragging; } });
+  let scrolled = 0, scrolledAt = 0;
+  function scroll(e) {
+    const d = (Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX) * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 100 : 1);
+    if (!d) return;
+    e.preventDefault(); const now = performance.now(); if (now - scrolledAt > 170) scrolled = 0; scrolledAt = now; scrolled += d;
+    const steps = Math.trunc(scrolled / 30); if (steps) { scrolled -= steps * 30; turn(Math.max(-3, Math.min(3, steps))); }
   }
-  ring.addEventListener('wheel',scroll,{passive:false});
-  canvas.addEventListener('wheel',scroll,{passive:false});
-  function touch(e,phase){const rect=canvas.getBoundingClientRect();emit(2,touchEvents((e.clientX-rect.left)*WIDTH/rect.width,(e.clientY-rect.top)*HEIGHT/rect.height,phase));}
-  canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);touch(e,'down');};
-  canvas.onpointermove=e=>{if(canvas.hasPointerCapture(e.pointerId))touch(e,'move');};
-  canvas.onpointerup=e=>touch(e,'up');canvas.onpointercancel=e=>touch(e,'up');
-  const keyboard = new Map([['Enter','centre'],['Escape','return'],[' ','play'],['ArrowLeft','prev'],['ArrowRight','next']]);
-  const held=new Set();
-  function keydown(e){
-    if(e.ctrlKey||e.altKey||e.metaKey||e.repeat||e.target.closest('input,textarea,select,button,.xterm,[contenteditable]'))return;
-    if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();enqueue(e.key==='ArrowUp'?-1:1);return;}
-    const key=keyboard.get(e.key);if(!key||!active)return;
-    e.preventDefault();held.add(key);emit(1,keyEvents(key,true));log('KEYBOARD',key);
-  }
-  function keyup(e){const key=keyboard.get(e.key);if(held.delete(key))emit(1,keyEvents(key,false));}
-  function release(){for(const key of held)emit(1,keyEvents(key,false));held.clear();}
-  window.addEventListener('keydown',keydown);window.addEventListener('keyup',keyup);window.addEventListener('blur',release);
-  el('screenshot').onclick=()=>{if(!active)return;canvas.toBlob(blob=>{if(!blob)return;const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='q2-screen.png';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});};
-  const timer=setInterval(tick,40);
-  return ()=>{clearInterval(timer);clearInterval(gestureTimer);delete ring.dataset.dragging;release();window.removeEventListener('keydown',keydown);window.removeEventListener('keyup',keyup);window.removeEventListener('blur',release);active=false;};
+  on(ring, 'wheel', scroll, {passive: false}); on(canvas, 'wheel', scroll, {passive: false});
+  on(el('wheel-up'), 'click', () => turn(-1)); on(el('wheel-down'), 'click', () => turn(1));
+  let touched = 0;
+  function touch(e, phase) { const r = canvas.getBoundingClientRect(); emit(2, touchEvents((e.clientX - r.left) * WIDTH / r.width, (e.clientY - r.top) * HEIGHT / r.height, phase)); }
+  on(canvas, 'pointerdown', e => { canvas.setPointerCapture(e.pointerId); touch(e, 'down'); });
+  on(canvas, 'pointermove', e => { const now = performance.now(); if (canvas.hasPointerCapture(e.pointerId) && now - touched >= REPORT - 2) { touched = now; touch(e, 'move'); } });
+  for (const t of ['pointerup', 'pointercancel']) on(canvas, t, e => { touch(e, 'move'); touch(e, 'up'); });
+  const keys = new Map([['Enter', 'centre'], ['Escape', 'return'], [' ', 'play'], ['ArrowLeft', 'prev'], ['ArrowRight', 'next']]);
+  on(window, 'keydown', e => {
+    if (e.ctrlKey || e.altKey || e.metaKey || e.target.closest('input,textarea,select,[contenteditable]')) return;
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); turn(e.key === 'ArrowUp' ? -1 : 1); return; }
+    const key = keys.get(e.key); if (!key) return;
+    if (e.target.closest('button') && (key === 'centre' || key === 'play')) { if (!e.target.closest('.player')) return; }
+    e.preventDefault(); if (!e.repeat) press(key);
+  });
+  on(window, 'keyup', e => { const key = keys.get(e.key); if (key) release(key); });
+  on(window, 'blur', releaseAll);
+  return () => { active = false; off.abort(); clearInterval(finger); delete ring.dataset.dragging; };
 }
+export {KEYS};

@@ -1,3 +1,5 @@
+> **Retired.** The site now uses the core in `web/engine/`. This QEMU-Wasm build is kept for reference; its workflows run only by hand.
+
 # M2: experimental MIPS WebAssembly runtime
 
 This is a build experiment, not a working Q2 browser emulator. The upstream [QEMU-Wasm README](https://github.com/ktock/qemu-wasm) documents x86_64, aarch64 and riscv64 system builds. This experiment substitutes mipsel-softmmu, preserving upstream compiler flags and Docker toolchain (Emscripten 3.1.50). The desktop emulator uses QEMU 11.1.3 linux-user; this fork is not assumed to match that version.
