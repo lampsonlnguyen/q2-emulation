@@ -62,3 +62,10 @@ names, TLS and redirects.
 - Only `https` addresses on the public internet: `http` becomes `https`, and local addresses are refused.
 - The browser sends no cookies, and its own `User-Agent`.
 - The Wi-Fi is switched on and joined at each boot. "Wi-Fi: use this browser's internet" on the page turns all of this off.
+
+## Firmware on the site
+
+`fetch-firmware.mjs` runs as the site is deployed. It copies the six newest Q2 Pod releases from DiamondBond's
+GitHub to `runtime/firmware/`, each checked against GitHub's SHA-256, so the page can fetch, save and start them
+in one press. A daily run deploys again when there is a new release. Older versions, and copies of the site
+without that folder, use a manual download. The files are not in git.

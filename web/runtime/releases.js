@@ -12,6 +12,19 @@ export function parseReleases(items){
     return [{tag:r.tag_name,prerelease:!!r.prerelease,size:a.size,url:url.href,assetId:a.id,digest:/^sha256:[a-f0-9]{64}$/i.test(a.digest||'')?a.digest.toLowerCase():null}];
   }).sort((a,b)=>Number(a.prerelease)-Number(b.prerelease));
 }
+// The releases that this site has a copy of (engine/fetch-firmware.mjs). None in a local or Docker copy.
+export async function hostedReleases(){
+  const a=await timedFetch(new URL('firmware/index.json',import.meta.url),{cache:'no-cache'});if(!a.ok)return [];
+  return (await a.json()).filter(e=>/^[\w.-]+$/.test(e.tag)&&/^sha256:[a-f0-9]{64}$/.test(e.digest)&&e.size>0&&e.size<=LIMIT);
+}
+export async function downloadHosted({tag,size,digest},progress){
+  const a=await fetch(new URL('firmware/'+tag+'.tar',import.meta.url));if(!a.ok)throw Error('HTTP '+a.status);
+  const parts=[];let got=0;
+  for(const reader=a.body.getReader();;){const {done,value}=await reader.read();if(done)break;parts.push(value);got+=value.length;if(got>size)throw Error('it is larger than expected');progress(got/size);}
+  const file=new File(parts,'update-'+tag+'.tar'),hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer())),v=>v.toString(16).padStart(2,'0')).join('');
+  if('sha256:'+hash!==digest)throw Error('it did not arrive whole');
+  return file;
+}
 export async function listReleases(){
   const response=await timedFetch(API+'?per_page=30',{headers:{Accept:'application/vnd.github+json'}});
   if(!response.ok)throw Error('GitHub HTTP '+response.status);

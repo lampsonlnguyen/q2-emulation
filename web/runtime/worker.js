@@ -1,6 +1,6 @@
 // Runs the Q2 core off the page's own thread. Messages in: boot, input, audio, save, file. Out: see post() calls.
-import {Q2Core} from './core.js?v=8';
-import {Net} from './net.js?v=8';
+import {Q2Core} from './core.js?v=9';
+import {Net} from './net.js?v=9';
 let core = null, net = null, audioOn = false, stopped = false, busy = 0, frames = 0, statsAt = 0, drawnAt = 0, last = null, saved = {3: 0, 4: 0};
 const post = (type, data = {}, transfer = []) => self.postMessage({type, ...data}, transfer);
 const lines = []; let linesTimer = 0;

@@ -3,3 +3,4 @@ __pycache__/
 bin/
 tests/out/
 tests/fixtures/demo-*
+web/runtime/firmware/
