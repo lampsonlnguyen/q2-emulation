@@ -1,8 +1,8 @@
-import {listReleases,downloadRelease,bundledReleases} from './releases.js?v=5';
-import {firmwareBytes,loadFiles,saveFiles,importFiles,loadSettings,saveSettings,loadFirmwareLibrary,saveFirmwareLibrary} from './storage.js?v=5';
-import {createAudio} from './audio.js?v=5';
-import {log,draw,connectInput,download} from './session.js?v=5';
-const VERSION = 5; // of the runtime's files, so that a browser never mixes two
+import {listReleases,bundledReleases} from './releases.js?v=6';
+import {firmwareBytes,loadFiles,saveFiles,importFiles,loadSettings,saveSettings,loadFirmwareLibrary,saveFirmwareLibrary} from './storage.js?v=6';
+import {createAudio} from './audio.js?v=6';
+import {log,draw,connectInput,download} from './session.js?v=6';
+const VERSION = 6; // of the runtime's files, so that a browser never mixes two
 const el = id => document.getElementById(id);
 const status = message => { el('status').textContent = message; log('STATUS',message); };
 const start = el('start');
@@ -16,8 +16,19 @@ const remember=id=>{try{if(id)localStorage.setItem('q2-last-firmware',id);}catch
 const fwStatus=message=>{el('firmware-status').textContent=message;log('FIRMWARE',message);};
 function renderFirmware(){const value=firmwareList.value;firmwareList.replaceChildren(new Option('None selected',''));for(const entry of firmwareLibrary)firmwareList.add(new Option(entry.name+' ('+Math.round(entry.blob.size/1048576)+' MiB)',entry.id));if(firmwareLibrary.some(e=>e.id===value))firmwareList.value=value;}
 const fwInit=loadFirmwareLibrary().then(files=>{firmwareLibrary=files;renderFirmware();let recent=null;try{recent=localStorage.getItem('q2-last-firmware');}catch{}if(!fileInput.files[0]&&!selectionPending&&!validatedFirmware&&files.some(e=>e.id===recent)){firmwareList.value=recent;return validateSelection(files.find(e=>e.id===recent).blob);}}).catch(e=>fwStatus(e.message));
-el('firmware-save').onclick=async()=>{if(running||storageBusy)return;const file=fileInput.files[0];if(!file)return fwStatus('Select a local firmware file first');storageBusy=true;try{await fwInit;extractSquashfs(await firmwareBytes(file));const hash=await crypto.subtle.digest('SHA-256',await file.arrayBuffer());const id=Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join('');const next=firmwareLibrary.filter(e=>e.id!==id);next.push({id,name:file.name,blob:file});if(next.reduce((n,e)=>n+e.blob.size,0)>512*1048576)throw Error('Saved firmware library exceeds 512 MiB');await saveFirmwareLibrary(next);firmwareLibrary=next;renderFirmware();firmwareList.value=id;fileInput.value='';remember(id);fwStatus('Firmware validated and saved locally');}catch(e){fwStatus(e.message);}finally{storageBusy=false;}};
-el('firmware-delete').onclick=async()=>{if(running||storageBusy||!firmwareList.value)return;storageBusy=true;try{const next=firmwareLibrary.filter(e=>e.id!==firmwareList.value);await saveFirmwareLibrary(next);firmwareLibrary=next;renderFirmware();fwStatus('Saved firmware removed');}catch(e){fwStatus(e.message);}finally{storageBusy=false;}};
+const LIBRARY=512*1048576; // of saved firmware, in this browser
+// Keeps a validated file, known by its SHA-256, and names it after its release when it is one.
+async function keepFirmware(file){
+  const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer())),v=>v.toString(16).padStart(2,'0')).join('');
+  const release=releases.find(e=>e.digest==='sha256:'+hash),next=firmwareLibrary.filter(e=>bare(e.id)!==hash);
+  next.push({id:hash,name:release?'Q2 Pod '+release.tag:file.name,blob:file});
+  if(next.reduce((n,e)=>n+e.blob.size,0)>LIBRARY)throw Error('Saved firmware exceeds 512 MiB: remove one first');
+  await saveFirmwareLibrary(next);navigator.storage?.persist?.().catch(()=>{});
+  firmwareLibrary=next;renderFirmware();firmwareList.value=hash;fileInput.value='';remember(hash);renderReleases(releases);
+  return firmwareLibrary.at(-1);
+}
+const bare=id=>String(id).replace(/^sha256:/,'');
+el('firmware-delete').onclick=async()=>{if(running||storageBusy||!firmwareList.value)return;storageBusy=true;try{const next=firmwareLibrary.filter(e=>e.id!==firmwareList.value);await saveFirmwareLibrary(next);firmwareLibrary=next;renderFirmware();renderReleases(releases);validateSelection(null);fwStatus('Saved firmware removed');}catch(e){fwStatus(e.message);}finally{storageBusy=false;}};
 let selectionToken=0, validatedFirmware=null, selectionPending=false;
 async function validateSelection(file){
   const token=++selectionToken;
@@ -39,15 +50,16 @@ async function validateSelection(file){
   }
 }
 const releaseSelect=el('release-version'), releaseLoad=el('release-load'), releaseRefresh=el('release-refresh');
-let releases=[], releaseBusy=false, catalogToken=0;
+let releases=[], catalogToken=0;
 const releaseStatus=message=>{el('release-status').textContent=message;};
-function syncRelease(){const entry=releases.find(r=>r.tag===releaseSelect.value);releaseLoad.disabled=running||releaseBusy||!entry;el('release-download').href=entry?.url||'https://github.com/DiamondBond/q2-pod/releases';}
+const savedRelease=entry=>entry?.digest&&firmwareLibrary.find(f=>bare(f.id)===bare(entry.digest));
+function syncRelease(){const entry=releases.find(r=>r.tag===releaseSelect.value);releaseLoad.disabled=running||storageBusy||!entry;releaseLoad.textContent=savedRelease(entry)?'Run':'Download from GitHub';}
 function renderReleases(result){
   const previous=releaseSelect.value;
   releases=result;releaseSelect.replaceChildren(new Option('Choose firmware version',''));
-  for(const [index,entry] of releases.entries())releaseSelect.add(new Option(entry.tag+(index===0?' · Latest stable in list':'')+(entry.prerelease?' · Pre-release':'')+' · '+(entry.size/1048576).toFixed(1)+' MiB',entry.tag));
-  releaseSelect.value=releases.some(r=>r.tag===previous)?previous:releases[0]?.tag||'';
-  releaseSelect.disabled=running||releaseBusy||!releases.length;syncRelease();
+  for(const [index,entry] of releases.entries())releaseSelect.add(new Option(entry.tag+(index===0?' · Latest stable in list':'')+(entry.prerelease?' · Pre-release':'')+' · '+(savedRelease(entry)?'Saved here':(entry.size/1048576).toFixed(1)+' MiB'),entry.tag));
+  releaseSelect.value=releases.some(r=>r.tag===previous)?previous:'';
+  releaseSelect.disabled=running||storageBusy||!releases.length;syncRelease();
 }
 async function refreshReleases(){
   const token=++catalogToken;
@@ -56,43 +68,31 @@ async function refreshReleases(){
     const result=await listReleases();
     if(token!==catalogToken)return;
     if(!result.length)throw Error('No firmware releases returned');
-    if(!releaseBusy&&!running)renderReleases(result);
-    releaseStatus(result.length+' firmware releases available. Select a version and load it.');
-  }catch(e){if(token===catalogToken&&!releaseBusy)releaseStatus('Live GitHub list unavailable. Showing bundled release list; you can still select a version.');}
-  finally{if(token===catalogToken){releaseRefresh.disabled=running||releaseBusy;releaseSelect.disabled=running||releaseBusy||!releases.length;syncRelease();}}
+    if(!storageBusy&&!running)renderReleases(result);
+    releaseStatus('Pick a version. It is downloaded once, then kept in this browser.');
+  }catch(e){if(token===catalogToken&&!storageBusy)releaseStatus('Live GitHub list unavailable. Showing bundled release list; you can still select a version.');}
+  finally{if(token===catalogToken){releaseRefresh.disabled=running||storageBusy;releaseSelect.disabled=running||storageBusy||!releases.length;syncRelease();}}
 }
-releaseSelect.onchange=syncRelease;releaseRefresh.onclick=refreshReleases;
+releaseRefresh.onclick=refreshReleases;
+// A saved version starts at once. Any other is an ordinary download: GitHub does not let a page on another
+// site read its release files, so the downloaded file has to be chosen here once.
+releaseSelect.onchange=()=>{const entry=releases.find(r=>r.tag===releaseSelect.value);syncRelease();if(entry)releaseStatus(savedRelease(entry)?'Saved in this browser. Press Run.':'Press Download from GitHub, then choose the file below.');};
 releaseLoad.onclick=async()=>{
-  const entry=releases.find(r=>r.tag===releaseSelect.value);
-  if(!entry||running||releaseBusy||storageBusy)return;
-  releaseBusy=true;storageBusy=true;selectionPending=true;start.disabled=true;releaseSelect.disabled=true;releaseRefresh.disabled=true;syncRelease();
-  for(const id of ['firmware','firmware-list','firmware-save','firmware-delete'])el(id).disabled=true;
-  try{
-    await fwInit;
-    const id=entry.digest||'diamondbond:'+entry.tag+':'+entry.assetId;
-    let saved=firmwareLibrary.find(f=>f.id===id);
-    if(!saved){
-      releaseStatus('Downloading Q2 Pod '+entry.tag+'…');
-      const blob=await downloadRelease(entry,releaseStatus);
-      extractSquashfs(await firmwareBytes(blob));
-      saved={id,name:blob.name,blob};
-      const next=firmwareLibrary.filter(f=>f.id!==id);
-      while(next.reduce((n,f)=>n+f.blob.size,0)+blob.size>512*1048576){
-        const index=next.findIndex(f=>f.id.startsWith('sha256:')||f.id.startsWith('diamondbond:'));
-        if(index<0)break;next.splice(index,1);
-      }
-      if(next.reduce((n,f)=>n+f.blob.size,0)+blob.size<=512*1048576){next.push(saved);try{await saveFirmwareLibrary(next);firmwareLibrary=next;}catch(e){log('FIRMWARE_CACHE',e.message);}}
-    }
-    if(!firmwareLibrary.some(f=>f.id===id))firmwareLibrary.push(saved);
-    fileInput.value='';renderFirmware();firmwareList.value=id;
-    await validateSelection(saved.blob);
-    releaseStatus(validatedFirmware?'Q2 Pod '+entry.tag+' ready. Press Boot.':'Firmware validation failed.');
-  }catch(e){releaseStatus('Unable to load '+entry.tag+': '+e.message+'. Use Download from GitHub, then select the local file.');}
-  finally{releaseBusy=false;storageBusy=false;selectionPending=false;start.disabled=running||!validatedFirmware;releaseSelect.disabled=running;releaseRefresh.disabled=running;for(const id of ['firmware','firmware-list','firmware-save','firmware-delete'])el(id).disabled=running;syncRelease();}
+  const entry=releases.find(r=>r.tag===releaseSelect.value);if(!entry||running||storageBusy)return;
+  const saved=savedRelease(entry);
+  if(!saved){const a=document.createElement('a');a.href=entry.url;a.rel='noopener';a.click();releaseStatus('Downloading update.tar for '+entry.tag+'. When it is done, choose it under “Downloaded firmware”: it starts by itself.');return;}
+  fileInput.value='';firmwareList.value=saved.id;await validateSelection(saved.blob);await boot();
 };
-firmwareList.onchange=()=>{if(running||releaseBusy)return;fileInput.value='';validateSelection(firmwareLibrary.find(e=>e.id===firmwareList.value)?.blob);};
-fileInput.onchange=()=>{if(running||releaseBusy)return;firmwareList.value='';validateSelection(fileInput.files[0]);};
-renderReleases(bundledReleases);
+firmwareList.onchange=()=>{if(running||storageBusy)return;fileInput.value='';validateSelection(firmwareLibrary.find(e=>e.id===firmwareList.value)?.blob);};
+// A chosen file is checked, kept and started. When it cannot be kept (a full disk), it still starts.
+fileInput.onchange=async()=>{
+  const file=fileInput.files[0];if(running||storageBusy||!file)return;
+  firmwareList.value='';await fwInit;await validateSelection(file);
+  if(!validatedFirmware||validatedFirmware.file!==file)return;
+  storageBusy=true;try{const kept=await keepFirmware(file);releaseStatus(kept.name+' is saved in this browser.');}catch(e){fwStatus('Not saved: '+e.message);}finally{storageBusy=false;syncRelease();}
+  await boot();
+};
+renderReleases(bundledReleases);fwInit.then(()=>{if(!storageBusy)renderReleases(releases);});
 refreshReleases();
 const shellSelect=el('shell');
 const finishes=new Set(Array.from(shellSelect.options,o=>o.value));
@@ -125,7 +125,7 @@ function saveSession(reason,force=false){
   });
 }
 el('sd-save').onclick=async()=>{const ok=await saveSession('manual',true);el('sd-status').textContent=ok?'Saved. '+sdFiles.length+' files on the card.':'Saving failed: see the session log.';};
-el('sd-export').onclick=async()=>{try{await saveSession('export',true);const {zip}=await import('./zip.js?v=5');download(zip(sdFiles),'q2-sd.zip');}catch(e){log('STORAGE_ERROR',e.message);}};
+el('sd-export').onclick=async()=>{try{await saveSession('export',true);const {zip}=await import('./zip.js?v=6');download(zip(sdFiles),'q2-sd.zip');}catch(e){log('STORAGE_ERROR',e.message);}};
 function extractSquashfs(bytes) {
   const magic = data => data.length >= 4 && data[0] === 0x68 && data[1] === 0x73 && data[2] === 0x71 && data[3] === 0x73;
   if (magic(bytes)) return bytes;
@@ -150,7 +150,7 @@ function extractSquashfs(bytes) {
   }
   throw new Error('No recovery-update/rootfs.squashfs in archive');
 }
-const controls=['firmware','firmware-list','firmware-save','firmware-delete','sd-files','sd-folder','sd-clear','settings-clear'];
+const controls=['firmware','firmware-list','firmware-delete','sd-files','sd-folder','sd-clear','settings-clear'];
 function setRunning(on){
   running=on;start.disabled=on||!validatedFirmware;el('stop').disabled=reset.disabled=el('sd-save').disabled=!on;
   for(const id of controls)el(id).disabled=on;
