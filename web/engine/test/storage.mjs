@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-const source=await readFile(new URL('../web/runtime/storage.js',import.meta.url),'utf8');
+const source=await readFile(new URL('../../runtime/storage.js',import.meta.url),'utf8');
 const {safePath,importFiles,LIMIT}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
 assert.equal(safePath('Music/Album/song.flac'),'Music/Album/song.flac');
 assert.equal(safePath('Music\\song.flac'),'Music/song.flac');

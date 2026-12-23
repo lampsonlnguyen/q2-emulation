@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-const src = await readFile(new URL('../web/runtime/hardware.js', import.meta.url),'utf8');
+const src = await readFile(new URL('../../runtime/hardware.js', import.meta.url),'utf8');
 const {frameRGBA,encodeEvents,keyEvents,touchEvents,wheelReports,FRAME_BYTES,WIDTH} = await import('data:text/javascript;base64,'+Buffer.from(src).toString('base64'));
 const raw = new Uint8Array(FRAME_BYTES);
 raw.set([1,2,3,4],0);

@@ -1,7 +1,7 @@
 # Q2 Emulator Web Edition
 
-Runs Q2 firmware in the browser: https://lampsonlnguyen.github.io/q2-emulation/. Nothing you open is uploaded, and no
-firmware is distributed. How it works, and its limits: [engine/README.md](engine/README.md).
+Runs Q2 firmware in the browser: https://lampsonlnguyen.github.io/q2-emulation/. Nothing you open is uploaded.
+The deployed site carries copies of the newest Q2 Pod releases, which include Shanling's firmware; none is in git. How it works, and its limits: [engine/README.md](engine/README.md).
 
 ## Local preview
 
@@ -20,4 +20,4 @@ Open http://localhost:8000. Generated assets need not be committed. `docker comp
 - `engine/`: the source of `runtime/q2core.wasm`
 - `legacy-preview/`: the first static preview, kept for reference
 
-Pushing to `main` deploys the site. The earlier QEMU-Wasm runtime is in `../wasm/`; the site no longer uses it.
+Pushing to `main` deploys the site. The earlier QEMU-Wasm runtime was removed after commit `baab03d`.

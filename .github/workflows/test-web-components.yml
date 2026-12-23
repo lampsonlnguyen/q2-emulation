@@ -2,9 +2,9 @@ name: Web component checks
 on:
   push:
     branches: [main]
-    paths: ['web/runtime/**', 'wasm/**', '.github/workflows/test-web-components.yml']
+    paths: ['web/runtime/**', 'web/engine/test/**', '.github/workflows/test-web-components.yml']
   pull_request:
-    paths: ['web/runtime/**', 'wasm/**', '.github/workflows/test-web-components.yml']
+    paths: ['web/runtime/**', 'web/engine/test/**', '.github/workflows/test-web-components.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,5 +21,5 @@ jobs:
           for file in web/runtime/*.js; do node --input-type=module --check < "$file"; done
       - name: Hardware and storage tests
         run: |
-          node wasm/hardware-test.mjs
-          node wasm/storage-test.mjs
+          node web/engine/test/hardware.mjs
+          node web/engine/test/storage.mjs
