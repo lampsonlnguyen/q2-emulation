@@ -1,10 +1,11 @@
-## Desktop graphics refresh
+## New colors and update check
 
-- New reference-based Q2 enclosure and clickwheel artwork, with all six finishes.
-- Aligned display and wheel hitboxes; native 375 × 320 firmware framebuffer unchanged.
-- Updated desktop scaling, screenshots and video captures.
-- Packages the same upstream 1.3.0 WSL runtime and QEMU binaries, preserving the desktop engine and drive-lock safeguards.
+- Three new shell colors: Mountain Green, Burgundy and Red. There are now nine, under More → Shell Color.
+- The emulator tells you when a newer version is out. It asks GitHub at startup, and Download opens the new `Q2Emulator.exe` in your browser. No skips that version. More → Check for Updates asks any time.
+- The engine, the private Linux and the drive lock are the same as in 1.3.0.
 
-Download **Q2Emulator.exe** for Windows 10/11 (WSL 2). Replace the previous executable in its existing folder to update. Bring your own firmware; none is bundled.
+Download **Q2Emulator.exe** for Windows 10/11 (WSL 2). To update, close Q2 Emulator and replace the old file in its folder. Your settings are kept. Versions before 1.4.0 do not check for updates, so this one has to be downloaded by hand.
 
-The automated build verifies the artwork, launcher resources and packaged files. Full interactive Windows/WSL firmware testing is not part of this release pipeline.
+Bring your own firmware; none is bundled.
+
+The automated build verifies the artwork, the update check's logic and the packaged files. Full interactive Windows/WSL testing is not part of this release pipeline.
