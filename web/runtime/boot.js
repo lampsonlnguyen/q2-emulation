@@ -1,8 +1,8 @@
-import {listReleases,bundledReleases} from './releases.js?v=7';
-import {firmwareBytes,loadFiles,saveFiles,importFiles,loadSettings,saveSettings,loadFirmwareLibrary,saveFirmwareLibrary} from './storage.js?v=7';
-import {createAudio} from './audio.js?v=7';
-import {log,draw,connectInput,download} from './session.js?v=7';
-const VERSION = 7; // of the runtime's files, so that a browser never mixes two
+import {listReleases,bundledReleases} from './releases.js?v=8';
+import {firmwareBytes,loadFiles,saveFiles,importFiles,loadSettings,saveSettings,loadFirmwareLibrary,saveFirmwareLibrary} from './storage.js?v=8';
+import {createAudio} from './audio.js?v=8';
+import {log,draw,connectInput,download} from './session.js?v=8';
+const VERSION = 8; // of the runtime's files, so that a browser never mixes two
 const el = id => document.getElementById(id);
 const status = message => { el('status').textContent = message; log('STATUS',message); };
 const start = el('start');
@@ -96,10 +96,9 @@ renderReleases(bundledReleases);fwInit.then(()=>{if(!storageBusy)renderReleases(
 refreshReleases();
 const shellSelect=el('shell');
 const finishes=new Set(Array.from(shellSelect.options,o=>o.value));
-function applyShell(value){if(!finishes.has(value))value='silver';shellSelect.value=value;el('player').dataset.shell=value;for(const b of document.querySelectorAll('[data-finish]'))b.setAttribute('aria-pressed',String(b.dataset.finish===value));try{localStorage.setItem('q2-shell',value);}catch{}}
+function applyShell(value){if(!finishes.has(value))value='silver';shellSelect.value=value;el('player').dataset.shell=value;el('finish-dot').style.background=getComputedStyle(el('player')).getPropertyValue('--top');try{localStorage.setItem('q2-shell',value);}catch{}}
 let savedShell='silver';try{savedShell=localStorage.getItem('q2-shell')||'silver';}catch{}
 applyShell(savedShell);shellSelect.onchange=()=>applyShell(shellSelect.value);
-for(const b of document.querySelectorAll('[data-finish]'))b.onclick=()=>applyShell(b.dataset.finish);
 const sdStatus=()=>{el('sd-status').textContent=sdFiles.length+' files, '+Math.round(sdFiles.reduce((n,f)=>n+f.bytes.byteLength,0)/1024)+' KiB saved locally';};
 const storageInit=Promise.all([loadFiles(),loadSettings()]).then(([files,settings])=>{sdFiles=files;settingsFiles=settings;storageReady=true;sdStatus();}).catch(e=>{log('STORAGE_ERROR',e.message);el('sd-status').textContent=e.message;});
 for(const id of ['sd-files','sd-folder'])el(id).onchange=async e=>{
@@ -125,7 +124,7 @@ function saveSession(reason,force=false){
   });
 }
 el('sd-save').onclick=async()=>{const ok=await saveSession('manual',true);el('sd-status').textContent=ok?'Saved. '+sdFiles.length+' files on the card.':'Saving failed: see the session log.';};
-el('sd-export').onclick=async()=>{try{await saveSession('export',true);const {zip}=await import('./zip.js?v=7');download(zip(sdFiles),'q2-sd.zip');}catch(e){log('STORAGE_ERROR',e.message);}};
+el('sd-export').onclick=async()=>{try{await saveSession('export',true);const {zip}=await import('./zip.js?v=8');download(zip(sdFiles),'q2-sd.zip');}catch(e){log('STORAGE_ERROR',e.message);}};
 function extractSquashfs(bytes) {
   const magic = data => data.length >= 4 && data[0] === 0x68 && data[1] === 0x73 && data[2] === 0x71 && data[3] === 0x73;
   if (magic(bytes)) return bytes;

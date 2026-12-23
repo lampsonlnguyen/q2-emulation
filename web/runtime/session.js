@@ -1,4 +1,4 @@
-import {WIDTH, HEIGHT, KEYS, keyEvents, touchEvents} from './hardware.js?v=7';
+import {WIDTH, HEIGHT, KEYS, keyEvents, touchEvents} from './hardware.js?v=8';
 const el = id => document.getElementById(id);
 const lines = [];
 export function log(stage, detail) {
