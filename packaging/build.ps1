@@ -62,6 +62,7 @@ $app = "$Pack\app"
 Remove-Item -Recurse -Force $app -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force "$app\emulator", "$app\bin" | Out-Null
 Copy-Item "$Project\emulator\*.py", "$Project\emulator\shim.c", "$Project\emulator\libq2emu.so", "$Project\emulator\libq2emu.so.sha256", "$Project\emulator\icon.png", "$Project\emulator\q2-face.png", "$Project\emulator\q2emulator.desktop" "$app\emulator"
+(Get-Content "$Project\packaging\desktop-release.json" -Raw | ConvertFrom-Json).version | Set-Content "$app\emulator\version.txt" -Encoding ascii   # emulator/updates.py
 Copy-Item "$Project\bin\qemu-mipsel-static" "$app\bin"
 if (Test-Path "$Project\bin\count\q2count-run") { Copy-Item -Recurse "$Project\bin\count" "$app\bin\count" }  # the measuring mode (tools/build_count.sh)
 Copy-Item "$Project\LICENSE" $app

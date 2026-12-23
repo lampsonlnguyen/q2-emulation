@@ -33,8 +33,9 @@ Runs on Windows 10 and 11 with WSL 2, and offers to turn that on if it's missing
 - **Your firmware, live on screen.** Click the screen to touch it, scroll the wheel with your mouse wheel, and press the buttons with a click or from your keyboard.
 - **Your music library as the SD card.** Point it at any folder and browse it on the player, just like the real card.
 - **Screenshots and video in one click.** Capture the screen alone or the whole player.
-- **Every shell color.** All six finishes, in a window you can resize freely.
+- **Every shell color.** All nine finishes, in a window you can resize freely.
 - **AI agent control.** Let your coding agent drive the player and see the results.
+- **Tells you about updates.** At startup it asks GitHub for a newer version, and offers the download if there is one. More → Check for Updates asks any time.
 - **Internet via Emulator Wi-Fi.** Turn it on and the player connects through your PC. Q2 Pod's App Store browses and installs apps like it does on the player.
 - **Memory Meter.** Live usage against the Q2's 128 MB, with a warning when you go past what a real Q2 has.
 - **Measuring Mode.** See what each action costs in processor work (the same number on any PC and on a real Q2).

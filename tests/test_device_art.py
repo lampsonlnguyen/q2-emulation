@@ -36,4 +36,4 @@ for dx, dy, expected in [(0, 0, 'center'), (0, -BUTTON_OFFSET, 'up'),
                          (0, BUTTON_OFFSET, 'down'), (-BUTTON_OFFSET, 0, 'left'),
                          (BUTTON_OFFSET, 0, 'right'), (RADIUS + 1, 0, None)]:
     assert wheel_button(cx + dx, cy + dy) == expected
-print('PASS all six reference-art finishes, native screen overlay, scaled view, silhouette and wheel hitboxes')
+print('PASS all nine reference-art finishes, native screen overlay, scaled view, silhouette and wheel hitboxes')

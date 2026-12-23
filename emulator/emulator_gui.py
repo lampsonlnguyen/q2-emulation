@@ -39,6 +39,7 @@ from simulator_device import (
 import agent_door
 import controls
 import drives
+import updates
 from device_view import DeviceView
 from q2emu import (
     Q2, Q2_INSNS_PER_S, Q2_RAM_MB, build_shim, can_count, lock, prepare, remove_rootfs, unmount, unpack, _patch_serial_check,
@@ -825,7 +826,9 @@ class EmulatorGUI:
         self.window.bind('<F9>', lambda e: self._record())
         self.window.bind('<F12>', lambda e: self._screenshot())
 
+        self._update = None        # a newer release to offer, once nothing else is on screen
         self._bg(self._find_captures, self._captures_found)
+        self._bg(self._look_for_update, self._update_found)
         if firmware_path:
             self._load_firmware(pathlib.Path(firmware_path))
         elif self.last_firmware:  # as it was left: the last firmware starts by itself
@@ -945,6 +948,7 @@ class EmulatorGUI:
         o.row('Internet (Emulator Wi-Fi)', self._toggle_internet, checked=self.runner.internet)
         if can_count():
             o.row('Measuring Mode', self._toggle_measure, checked=self.runner.measure)
+        o.row('Check for Updates', self._check_updates)
         o.row('Help and Shortcuts', self._help)
         if os.environ.get('Q2EXE'):  # started by the Windows launcher, which is also what removes it
             o.row('Uninstall Q2 Emulator...', self._uninstall, danger=True)
@@ -967,6 +971,52 @@ class EmulatorGUI:
         o.text(text, dim=True, small=True)
         if action:
             o.buttons((action[0], action[1], False))
+
+    # -- Updates (updates.py) --
+
+    def _look_for_update(self):
+        """At the start, on a worker thread. No connection is no reason to say anything."""
+        try:
+            return updates.check()
+        except (OSError, ValueError):
+            return None
+
+    def _update_found(self, found):
+        if isinstance(found, dict) and found['version'] != self.settings.get('update_declined'):
+            self._update = found
+
+    def _check_updates(self):
+        """More > Check for Updates: says what it found, and offers a version declined before too."""
+        def found(result):
+            if isinstance(result, dict):
+                self._update = result
+            elif isinstance(result, Exception):
+                self._say("Couldn't check for updates. Check the internet connection and try again.")
+            else:
+                self._say(f'Q2 Emulator {have} is the newest version.')
+        have = updates.current()
+        if not updates.parts(have):
+            return self._say("This copy doesn't know its version, so it can't check for updates.")
+        self._say('Checking for updates...', 15)
+        self._bg(updates.check, found)
+
+    def _offer_update(self, update):
+        o = self.overlay
+        o.open('ask', 'center')
+        o.title('Update Available')
+        o.text(f"Q2 Emulator {update['version']} is out. You have {updates.current()}.\n\nDownload it now? It opens in your "
+               'web browser. When it is done, close Q2 Emulator and put the new Q2Emulator.exe in place of the old '
+               'one. Your settings are kept.')
+        o.buttons(('No', lambda: self.settings.set('update_declined', update['version']), False),
+                  ('Download', lambda: self._download_update(update), True))
+
+    def _download_update(self, update):
+        def opened(result):
+            if result is True:
+                self._say(f"Q2 Emulator {update['version']} is downloading in your browser.", 15)
+            else:
+                self._note("Couldn't Open the Browser", f"Download it from {update['url']}", seconds=60)
+        self._bg(lambda: updates.open_link(update['url']), opened)
 
     def _uninstall(self):
         """Hand over to the Windows launcher, which asks before it removes anything."""
@@ -1034,6 +1084,9 @@ class EmulatorGUI:
                 self._quit = False
                 return self._close()
             self._drain()
+            if self._update and not self.overlay.is_open and not self._picking and not self.recorder:
+                update, self._update = self._update, None
+                self._offer_update(update)
             r = self.runner
             r.poll()
             screen = self._clean = self._screen()

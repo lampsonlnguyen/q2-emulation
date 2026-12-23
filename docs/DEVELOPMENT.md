@@ -22,6 +22,7 @@ if you change `shim.c`. It also needs QEMU's `qemu-mipsel-static`, version 11.1.
   `emulator/device_view.py` the player drawn at the window's size; `emulator/simulator_device.py` the player's drawing
 - `emulator/fbdev.py` answers the screen's ioctls for programs the shim cannot be loaded into (statically
   linked ones, such as Q2 Pod's App Store apps), through a seccomp filter on the sandbox
+- `emulator/updates.py` asks GitHub for a newer release; the window offers it and the PC's browser downloads it
 - `emulator/wifi.py` the pretend Wi-Fi: it answers as `wpa_supplicant`, and `slirp4netns` gives the sandbox
   an interface named `wlan0` that leads out through the PC
 - `emulator/sound.py` the player's sound (experimental): ALSA in the sandbox writes 44.1 kHz stereo to a pipe, and
@@ -102,7 +103,7 @@ Measuring mode's "at least N s of a Q2's processor" uses the whole-number rate, 
 
 ### Desktop enclosure artwork
 
-The desktop window and device-inclusive captures share the same Q2 reference artwork as the web emulator. The black finish uses the supplied banner crop; the other five finishes recolor its original shading. The native display stays 375 × 320, while the full enclosure canvas is 468 × 744 (device videos are 936 × 1488). The Windows packaging script includes `emulator/q2-face.png`; screen-only captures and input coordinates remain native. Run `python3 tests/test_device_art.py` for the headless rendering checks.
+The desktop window and device-inclusive captures share the same Q2 reference artwork as the web emulator. The black finish uses the supplied banner crop; the other eight finishes recolor its original shading. The native display stays 375 × 320, while the full enclosure canvas is 468 × 744 (device videos are 936 × 1488). The Windows packaging script includes `emulator/q2-face.png`; screen-only captures and input coordinates remain native. Run `python3 tests/test_device_art.py` for the headless rendering checks.
 
 ### Automated Windows releases
 

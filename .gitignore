@@ -4,3 +4,4 @@ bin/
 tests/out/
 tests/fixtures/demo-*
 web/runtime/firmware/
+emulator/version.txt

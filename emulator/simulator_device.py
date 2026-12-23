@@ -52,6 +52,13 @@ SHELL_FINISHES = {
                         '#6077b8', '#c6d3f8', '#1b1b1f', '#35353b', '#dcdce0'),
     'Wine Red': ShellFinish('#7c3b4e', '#4a1e2c', '#9c586b', '#2a1018', '#6f3446',
                             '#431a26', '#99596d', '#17171a', '#2f2f34', '#d2d2d6'),
+    # As in the web emulator (web/runtime/player.css); the first two after Shanling's pictures of them
+    'Mountain Green': ShellFinish('#647b5e', '#33472f', '#8ba084', '#1e2b1b', '#60775b',
+                                  '#3d5038', '#879c80', '#e6e6e4', '#fbfbfa', '#6f736d'),
+    'Burgundy': ShellFinish('#8a5c5b', '#4f2e2d', '#ab807d', '#2c1817', '#845a59',
+                            '#553433', '#ad8381', '#232322', '#3d3b3b', '#c4c0c0'),
+    'Red': ShellFinish('#c8202f', '#7a0f1a', '#e4606b', '#450810', '#b81c2a',
+                       '#740e18', '#e5626d', '#17171a', '#2f2f34', '#d2d2d6'),
 }
 
 

@@ -462,12 +462,20 @@ class Overlay:
         return label
 
     def choices(self, caption, names, current, colours, command):
-        """A caption and a row of round colour dots to pick one of names from."""
+        """A caption, the current name, and under them round colour dots to pick one of names from."""
         box = self.tk.Frame(self.frame, bg=PANEL)
         box.pack(fill='x', padx=10, pady=4)
-        self.tk.Label(box, text=caption, bg=PANEL, fg=INK, font=('DejaVu Sans', 10)).pack(side='left')
-        for name in reversed(names):
-            size = 26
+        head = self.tk.Frame(box, bg=PANEL)
+        head.pack(fill='x')
+        self.tk.Label(head, text=caption, bg=PANEL, fg=INK, font=('DejaVu Sans', 10)).pack(side='left')
+        self.tk.Label(head, text=current, bg=PANEL, fg=DIM, font=('DejaVu Sans', 9)).pack(side='right')
+        size = 26
+        across = max(1, min(len(names), (self.width() - 20) // (size + 2)))  # as many to a line as fit
+        dots = self.tk.Frame(box, bg=PANEL)
+        dots.pack(fill='x', pady=(4, 0))
+        for column in range(across):
+            dots.columnconfigure(column, weight=1)
+        for i, name in enumerate(names):
             big = Image.new('RGB', (size * SS, size * SS), PANEL)
             d = ImageDraw.Draw(big)
             if name == current:
@@ -475,8 +483,8 @@ class Overlay:
             d.ellipse((3 * SS, 3 * SS, (size - 3) * SS - 1, (size - 3) * SS - 1), fill=colours[name], outline=PANEL, width=SS)
             photo = self.ImageTk.PhotoImage(big.resize((size, size), Image.LANCZOS))
             self._keep.append(photo)
-            dot = self.tk.Label(box, image=photo, bg=PANEL, bd=0, cursor='hand2')
-            dot.pack(side='right', padx=3)
+            dot = self.tk.Label(dots, image=photo, bg=PANEL, bd=0, cursor='hand2')
+            dot.grid(row=i // across, column=i % across, padx=1, pady=1)
             dot.bind('<ButtonRelease-1>', lambda e, n=name: (self.close(), command(n)))
 
     def buttons(self, *buttons):

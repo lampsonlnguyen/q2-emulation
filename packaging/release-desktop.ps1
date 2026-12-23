@@ -53,6 +53,7 @@ $app = Join-Path $Work 'app'
 New-Item -ItemType Directory -Force "$app\emulator" | Out-Null
 Copy-Item -Recurse "$originalApp\bin" "$app\bin"
 Copy-Item "$Project\emulator\*.py", "$Project\emulator\shim.c", "$Project\emulator\libq2emu.so", "$Project\emulator\libq2emu.so.sha256", "$Project\emulator\icon.png", "$Project\emulator\q2-face.png", "$Project\emulator\q2emulator.desktop" "$app\emulator"
+(Get-Content "$Project\packaging\desktop-release.json" -Raw | ConvertFrom-Json).version | Set-Content "$app\emulator\version.txt" -Encoding ascii   # emulator/updates.py
 Copy-Item "$Project\LICENSE", "$Project\packaging\install.sh", "$Project\docs\THIRD-PARTY.md" $app
 $hashes = Get-ChildItem $app -Recurse -File | Sort-Object FullName | ForEach-Object { (Get-FileHash $_.FullName -Algorithm SHA256).Hash }
 $sha = [Security.Cryptography.SHA256]::Create()
@@ -83,11 +84,12 @@ foreach ($pair in @(@($appZip,$verifiedZip), @($linux,$verifiedLinux), @($versio
 }
 $verifiedApp = Join-Path $Work 'verified-app'
 [IO.Compression.ZipFile]::ExtractToDirectory($verifiedZip, $verifiedApp)
-foreach ($name in @('simulator_device.py','device_view.py','emulator_gui.py','q2-face.png','libq2emu.so')) {
+foreach ($name in @('simulator_device.py','device_view.py','emulator_gui.py','updates.py','q2-face.png','libq2emu.so')) {
     if ((Get-FileHash "$Project\emulator\$name").Hash -ne (Get-FileHash "$verifiedApp\emulator\$name").Hash) {
         throw "Packaged file mismatch: $name"
     }
 }
+if ((Get-Content "$verifiedApp\emulator\version.txt" -Raw).Trim() -ne (Get-Content "$Project\packaging\desktop-release.json" -Raw | ConvertFrom-Json).version) { throw 'Packaged version mismatch' }
 if ((Get-FileHash "$originalApp\bin\qemu-mipsel-static").Hash -ne (Get-FileHash "$verifiedApp\bin\qemu-mipsel-static").Hash) {
     throw 'Packaged QEMU mismatch'
 }
