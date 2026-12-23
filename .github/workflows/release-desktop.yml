@@ -40,7 +40,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $release = Get-Content packaging/desktop-release.json -Raw | ConvertFrom-Json
+          $release = Get-Content packaging/desktop-release.json -Raw -Encoding UTF8 | ConvertFrom-Json
           if ($release.version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid release version' }
           $ErrorActionPreference = 'Continue'
           gh release view $release.version --repo $env:GITHUB_REPOSITORY 2>$null
@@ -71,6 +71,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $release = Get-Content packaging/desktop-release.json -Raw | ConvertFrom-Json
+          $release = Get-Content packaging/desktop-release.json -Raw -Encoding UTF8 | ConvertFrom-Json
           gh release create $release.version "$env:RUNNER_TEMP\q2-release\Q2Emulator.exe" "$env:RUNNER_TEMP\q2-release\SHA256SUMS.txt" --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title $release.title --notes-file packaging/desktop-release-notes.md --latest
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
