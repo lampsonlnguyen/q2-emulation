@@ -1,0 +1,35 @@
+name: Watch for new Q2 Pod releases
+# Deploys the site again when DiamondBond publishes a Q2 Pod release that is not on it yet. GitHub often delays
+# or skips scheduled runs, so this asks for many short ones. It is apart from the deploy so that a check never
+# takes the place of a push that is waiting in the deploy's queue.
+on:
+  schedule:
+    - cron: '3-59/10 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: write # to start the deploy
+concurrency:
+  group: watch-firmware
+  cancel-in-progress: false
+jobs:
+  watch:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Deploy if the newest release is not on the site
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          site="https://$GITHUB_REPOSITORY_OWNER.github.io/${GITHUB_REPOSITORY#*/}"
+          tag=$(gh api repos/DiamondBond/q2-pod/releases/latest --jq .tag_name)
+          index=$(curl -fsSL --retry 3 "$site/runtime/firmware/index.json?t=$GITHUB_RUN_ID") || index='[]'
+          if jq -e --arg t "$tag" 'any(.[]; .tag == $t)' <<<"$index" >/dev/null; then echo "$tag is on the site"; exit 0; fi
+          # One deploy at a time, and an hour between tries, so a failing one is not repeated all day.
+          recent=$(gh run list -w deploy-pages.yml -b main -L 10 --json status,createdAt \
+            --jq '[.[] | select(.status != "completed" or (.createdAt | fromdate) > now - 3600)] | length')
+          if (( recent > 0 )); then echo "$tag is not on the site, but a deploy is running or ran within the hour"; exit 0; fi
+          gh workflow run deploy-pages.yml --ref main
+          echo "::notice::Started a deploy for Q2 Pod $tag"

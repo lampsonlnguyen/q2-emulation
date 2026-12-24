@@ -67,5 +67,5 @@ names, TLS and redirects.
 
 `fetch-firmware.mjs` runs as the site is deployed. It copies the six newest Q2 Pod releases from DiamondBond's
 GitHub to `runtime/firmware/`, each checked against GitHub's SHA-256, so the page can fetch, save and start them
-in one press. An hourly check deploys again when there is a new release; until then the page offers it as a manual download. Older versions, and copies of the site
+in one press. `watch-firmware.yml` checks every ten minutes, when GitHub runs it on time, and deploys again when there is a new release; until then the page offers it as a manual download. Older versions, and copies of the site
 without that folder, use a manual download. The files are not in git.

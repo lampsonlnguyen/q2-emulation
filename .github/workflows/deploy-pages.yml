@@ -6,34 +6,15 @@ on:
       - 'web/**'
       - 'docs/*.png'
       - '.github/workflows/deploy-pages.yml'
-  schedule:
-    - cron: '23 * * * *' # hourly, as GitHub may skip or delay a run; a new Q2 Pod release: only then is the site deployed again
-  workflow_dispatch:
+  workflow_dispatch: # also how watch-firmware.yml starts it for a new Q2 Pod release
 permissions:
   contents: read
 concurrency:
   group: pages
   cancel-in-progress: false
 jobs:
-  needed:
-    runs-on: ubuntu-latest
-    outputs:
-      deploy: ${{ steps.check.outputs.deploy }}
-    steps:
-      - id: check
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          site="https://$GITHUB_REPOSITORY_OWNER.github.io/${GITHUB_REPOSITORY#*/}"
-          deploy=true
-          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
-            tag=$(gh api repos/DiamondBond/q2-pod/releases/latest --jq .tag_name)
-            if curl -fsSL --retry 3 "$site/runtime/firmware/index.json" | jq -e --arg t "$tag" 'any(.[]; .tag == $t)' >/dev/null; then deploy=false; fi
-          fi
-          echo "deploy=$deploy" | tee -a "$GITHUB_OUTPUT"
   test:
-    needs: needed
-    if: github.ref == 'refs/heads/main' && needs.needed.outputs.deploy == 'true'
+    if: github.ref == 'refs/heads/main'
     uses: ./.github/workflows/test-firmware-browser.yml
   deploy:
     needs: test
