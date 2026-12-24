@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Q2 Web Emulator</title><link rel="stylesheet" href="player.css?v=9"></head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Q2 Web Emulator</title><link rel="stylesheet" href="player.css?v=10"></head>
 <body><header><a class="brand" href="../"><span class="mark">Q2</span><span>Q2 Emulator<small>Browser workspace</small></span></a><nav><span class="preview-label">Preview</span><a href="../">Overview</a><a href="https://github.com/lampsonlnguyen/q2-emulation">GitHub ↗</a></nav></header>
 <main><section class="workspace-title"><div><div class="kicker">Virtual device / MIPS</div><h1>Emulator workspace</h1><p class="muted">Runs real Q2 firmware in your browser. Nothing is uploaded to run it.</p></div><span class="workspace-spec">MIPS32 to WebAssembly · 375 × 320</span></section><section class="stage"><div class="stage-heading"><strong>Virtual player</strong><span>Q2 hardware preview · <a href="ring.html">Ring demo ↗</a></span></div>
 <div class="player" id="player" data-shell="silver"><div class="lcd" id="lcd" data-ready="false"><canvas id="screen" width="375" height="320" aria-label="Q2 display"></canvas></div>
@@ -14,4 +14,4 @@
 <details><summary>Audio</summary><label><input id="audio-enable" type="checkbox"> Sound</label><label>Volume <input id="audio-volume" type="range" min="0" max="100" value="50"></label><p id="audio-status" role="status">Sound off</p></details>
 <details open><summary>Performance</summary><div class="statgrid"><div>Frames per second<strong id="fps">—</strong></div><div>Processor load<strong id="cpu-load">—</strong></div><div>Million instructions/s<strong id="mips">—</strong></div><div>Player memory used<strong id="guest-ram">—</strong></div><div>Start-up time<strong id="boot-time">—</strong></div></div></details></aside>
 <details class="wide"><summary>Session log</summary><button id="download-log">Download session log</button><pre id="diagnostics"></pre></details></main>
-<script type="module" src="boot.js?v=9"></script></body></html>
+<script type="module" src="boot.js?v=10"></script></body></html>

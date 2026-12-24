@@ -1,8 +1,8 @@
-import {listReleases,bundledReleases,hostedReleases,downloadHosted} from './releases.js?v=9';
-import {firmwareBytes,loadFiles,saveFiles,importFiles,loadSettings,saveSettings,loadFirmwareLibrary,saveFirmwareLibrary} from './storage.js?v=9';
-import {createAudio} from './audio.js?v=9';
-import {log,draw,connectInput,download} from './session.js?v=9';
-const VERSION = 9; // of the runtime's files, so that a browser never mixes two
+import {listReleases,bundledReleases,hostedReleases,downloadHosted} from './releases.js?v=10';
+import {firmwareBytes,loadFiles,saveFiles,importFiles,loadSettings,saveSettings,loadFirmwareLibrary,saveFirmwareLibrary} from './storage.js?v=10';
+import {createAudio} from './audio.js?v=10';
+import {log,draw,connectInput,download} from './session.js?v=10';
+const VERSION = 10; // of the runtime's files, so that a browser never mixes two
 const el = id => document.getElementById(id);
 const status = message => { el('status').textContent = message; log('STATUS',message); };
 const start = el('start');
@@ -58,7 +58,7 @@ function syncRelease(){const entry=releases.find(r=>r.tag===releaseSelect.value)
 function renderReleases(result){
   const previous=releaseSelect.value;
   releases=result;releaseSelect.replaceChildren(new Option('Choose firmware version',''));
-  for(const [index,entry] of releases.entries())releaseSelect.add(new Option(entry.tag+(index===0?' · Latest stable in list':'')+(entry.prerelease?' · Pre-release':'')+' · '+(savedRelease(entry)?'Saved here':(entry.size/1048576).toFixed(1)+' MiB'),entry.tag));
+  for(const [index,entry] of releases.entries())releaseSelect.add(new Option(entry.tag+(index===0?' · Latest stable in list':'')+(entry.prerelease?' · Pre-release':'')+' · '+(savedRelease(entry)?'Saved here':hostedRelease(entry)?'One press':(entry.size/1048576).toFixed(1)+' MiB'),entry.tag));
   releaseSelect.value=releases.some(r=>r.tag===previous)?previous:'';
   releaseSelect.disabled=running||storageBusy||!releases.length;syncRelease();
 }
@@ -66,11 +66,12 @@ async function refreshReleases(){
   const token=++catalogToken;
   releaseRefresh.disabled=true;releaseStatus('Showing available versions; checking GitHub for updates…');
   try{
+    hosted=await hostedReleases().catch(()=>hosted);if(!storageBusy&&!running)renderReleases(releases);
     const result=await listReleases();
     if(token!==catalogToken)return;
     if(!result.length)throw Error('No firmware releases returned');
     if(!storageBusy&&!running)renderReleases(result);
-    releaseStatus('Pick a version. It is downloaded once, then kept in this browser.');
+    if(releaseSelect.value)releaseSelect.onchange();else releaseStatus('Pick a version. It is downloaded once, then kept in this browser.');
   }catch(e){if(token===catalogToken&&!storageBusy)releaseStatus('Live GitHub list unavailable. Showing bundled release list; you can still select a version.');}
   finally{if(token===catalogToken){releaseRefresh.disabled=running||storageBusy;releaseSelect.disabled=running||storageBusy||!releases.length;syncRelease();}}
 }
@@ -78,7 +79,7 @@ releaseRefresh.onclick=refreshReleases;
 // A saved version starts at once, and one this site has a copy of is fetched, saved and started. Any other is an
 // ordinary download: GitHub does not let a page on another site read its release files, so the downloaded file
 // has to be chosen here once.
-releaseSelect.onchange=()=>{const entry=releases.find(r=>r.tag===releaseSelect.value);syncRelease();if(entry)releaseStatus(savedRelease(entry)?'Saved in this browser. Press Run.':hostedRelease(entry)?'Press Download and run. It is kept in this browser for next time.':'Press Download from GitHub, then choose the file below.');};
+releaseSelect.onchange=()=>{const entry=releases.find(r=>r.tag===releaseSelect.value);syncRelease();if(entry)releaseStatus(savedRelease(entry)?'Saved in this browser. Press Run.':hostedRelease(entry)?'Press Download and run. It is kept in this browser for next time.':(hosted.length&&entry===releases.find(r=>!r.prerelease)?entry.tag+' is new, and this site has no copy of it yet; it is added within a few hours. '+hosted[0].tag+' runs in one press. Otherwise: ':'')+'Press Download from GitHub, then choose the file below.');};
 releaseLoad.onclick=async()=>{
   const entry=releases.find(r=>r.tag===releaseSelect.value);if(!entry||running||storageBusy)return;
   const saved=savedRelease(entry),here=hostedRelease(entry);
@@ -106,7 +107,6 @@ async function useFile(file){
   storageBusy=true;try{const kept=await keepFirmware(file);releaseStatus(kept.name+' is saved in this browser.');}catch(e){fwStatus('Not saved: '+e.message);}finally{storageBusy=false;syncRelease();}
   await boot();
 }
-hostedReleases().then(list=>{hosted=list;syncRelease();if(list.length)releaseSelect.dispatchEvent(new Event('change'));}).catch(()=>{});
 renderReleases(bundledReleases);fwInit.then(()=>{if(!storageBusy)renderReleases(releases);});
 refreshReleases();
 const shellSelect=el('shell');
@@ -139,7 +139,7 @@ function saveSession(reason,force=false){
   });
 }
 el('sd-save').onclick=async()=>{const ok=await saveSession('manual',true);el('sd-status').textContent=ok?'Saved. '+sdFiles.length+' files on the card.':'Saving failed: see the session log.';};
-el('sd-export').onclick=async()=>{try{await saveSession('export',true);const {zip}=await import('./zip.js?v=9');download(zip(sdFiles),'q2-sd.zip');}catch(e){log('STORAGE_ERROR',e.message);}};
+el('sd-export').onclick=async()=>{try{await saveSession('export',true);const {zip}=await import('./zip.js?v=10');download(zip(sdFiles),'q2-sd.zip');}catch(e){log('STORAGE_ERROR',e.message);}};
 function extractSquashfs(bytes) {
   const magic = data => data.length >= 4 && data[0] === 0x68 && data[1] === 0x73 && data[2] === 0x71 && data[3] === 0x73;
   if (magic(bytes)) return bytes;

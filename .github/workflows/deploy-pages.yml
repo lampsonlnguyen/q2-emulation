@@ -7,7 +7,7 @@ on:
       - 'docs/*.png'
       - '.github/workflows/deploy-pages.yml'
   schedule:
-    - cron: '23 5 * * *' # a new Q2 Pod release: only then is the site deployed again
+    - cron: '23 * * * *' # hourly, as GitHub may skip or delay a run; a new Q2 Pod release: only then is the site deployed again
   workflow_dispatch:
 permissions:
   contents: read
